@@ -6,6 +6,8 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
+  // Build output. `.vercel/output` contains minified server bundles that make
+  // ESLint/Prettier crawl for minutes without finding real source issues.
   { ignores: ["dist", ".output", ".vinxi", ".vercel", ".tanstack", ".wrangler"] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],

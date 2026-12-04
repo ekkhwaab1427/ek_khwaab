@@ -24,7 +24,9 @@ if (outputPublicDir) {
   fs.cpSync(outputPublicDir, DIST_DIR, { recursive: true });
   console.log(`✓ Copied ${path.relative(process.cwd(), outputPublicDir)} assets into dist/`);
 } else {
-  console.warn("⚠ Nitro public output not found (.output/public or .vercel/output/static). Ensure `vite build` has completed first.");
+  console.warn(
+    "⚠ Nitro public output not found (.output/public or .vercel/output/static). Ensure `vite build` has completed first.",
+  );
 }
 
 // 2. Ensure public/.htaccess is copied to dist/.htaccess
@@ -54,7 +56,9 @@ const serverEntryCandidates = [
 const serverEntry = serverEntryCandidates.find((entry) => fs.existsSync(entry));
 
 if (!serverEntry) {
-  console.error("❌ Nitro server entry not found (.output/server/index.mjs or .vercel/output/functions/__server.func/index.mjs). Run `vite build` first.");
+  console.error(
+    "❌ Nitro server entry not found (.output/server/index.mjs or .vercel/output/functions/__server.func/index.mjs). Run `vite build` first.",
+  );
   process.exit(1);
 }
 
@@ -195,12 +199,8 @@ for (const file of htmlFiles) {
   const relative = path.relative(DIST_DIR, file).replace(/\\/g, "/");
 
   const titleMatches = [...html.matchAll(/<title[^>]*>([\s\S]*?)<\/title>/gi)];
-  const descMatches = [
-    ...html.matchAll(/<meta[^>]+name=["']description["'][^>]*>/gi),
-  ];
-  const canonicalMatches = [
-    ...html.matchAll(/<link[^>]+rel=["']canonical["'][^>]*>/gi),
-  ];
+  const descMatches = [...html.matchAll(/<meta[^>]+name=["']description["'][^>]*>/gi)];
+  const canonicalMatches = [...html.matchAll(/<link[^>]+rel=["']canonical["'][^>]*>/gi)];
 
   if (titleMatches.length !== 1) {
     errors.push(`${relative}: expected 1 <title>, found ${titleMatches.length}`);
@@ -218,16 +218,27 @@ for (const file of htmlFiles) {
   if (!desc) errors.push(`${relative}: empty description`);
 
   if (title) {
-    if (titles.has(title)) errors.push(`${relative}: duplicate title with ${titles.get(title)} — "${title}"`);
+    if (titles.has(title))
+      errors.push(`${relative}: duplicate title with ${titles.get(title)} — "${title}"`);
     else titles.set(title, relative);
   }
   if (desc) {
-    if (descriptions.has(desc)) errors.push(`${relative}: duplicate description with ${descriptions.get(desc)}`);
+    if (descriptions.has(desc))
+      errors.push(`${relative}: duplicate description with ${descriptions.get(desc)}`);
     else descriptions.set(desc, relative);
   }
 }
 
-for (const name of ["sitemap.xml", "rss.xml", "llms.txt", "llms-full.txt", "seo-manifest.json", "robots.txt", "directory/index.html", "stages-of-love/index.html"]) {
+for (const name of [
+  "sitemap.xml",
+  "rss.xml",
+  "llms.txt",
+  "llms-full.txt",
+  "seo-manifest.json",
+  "robots.txt",
+  "directory/index.html",
+  "stages-of-love/index.html",
+]) {
   const target = path.join(DIST_DIR, name);
   if (!fs.existsSync(target) || fs.statSync(target).size === 0) {
     errors.push(`missing or empty dist/${name}`);

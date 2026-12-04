@@ -65,7 +65,7 @@ app.use((req, res, next) => {
         ip: clientKey(req),
         cache: res.getHeader("X-Cache") || null,
         degraded: res.getHeader("X-Degraded") || null,
-      })
+      }),
     );
   });
 
@@ -96,7 +96,9 @@ const ALLOWED_ORIGINS = new Set([
   "http://localhost:5173",
   "http://localhost:3000",
   ...(process.env.ALLOWED_ORIGINS
-    ? process.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean)
+    ? process.env.ALLOWED_ORIGINS.split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
     : []),
 ]);
 
@@ -112,7 +114,7 @@ app.use(
     allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id", "CF-Turnstile-Response"],
     exposedHeaders: ["X-Request-Id", "X-Cache", "X-Degraded", "Retry-After"],
     credentials: true,
-  })
+  }),
 );
 
 app.use(express.json({ limit: "256kb" }));
@@ -151,8 +153,7 @@ const translateRateLimiter = rateLimit({
 // No secret configured -> never enforce; the strict per-IP limiter is the
 // fallback so production never breaks before the widget is live.
 const TURNSTILE_SECRET = process.env.TURNSTILE_SECRET_KEY || "";
-const TURNSTILE_ENFORCE =
-  Boolean(TURNSTILE_SECRET) && process.env.TURNSTILE_ENFORCE !== "0";
+const TURNSTILE_ENFORCE = Boolean(TURNSTILE_SECRET) && process.env.TURNSTILE_ENFORCE !== "0";
 
 async function verifyTurnstile(req) {
   if (!TURNSTILE_ENFORCE) return { ok: true, skipped: true };
@@ -199,7 +200,11 @@ function sanitizePromptInput(input) {
 
 const asLines = (v) => {
   if (Array.isArray(v)) return v.map((x) => String(x).trim()).filter(Boolean);
-  if (typeof v === "string") return v.split("\n").map((x) => x.trim()).filter(Boolean);
+  if (typeof v === "string")
+    return v
+      .split("\n")
+      .map((x) => x.trim())
+      .filter(Boolean);
   return [];
 };
 
@@ -239,7 +244,8 @@ const STYLES = ["Modern Hinglish", "Jaun Elia", "Gulzar", "Mirza Ghalib"];
 const LENS = {
   "Modern Hinglish":
     "raw, relatable, conversational Gen-Z Hinglish with everyday images (phones, chai, metro, stories) but still metered",
-  "Jaun Elia": "deep heartbreak with sharp, self-mocking existential irony, addressing the self bluntly",
+  "Jaun Elia":
+    "deep heartbreak with sharp, self-mocking existential irony, addressing the self bluntly",
   Gulzar:
     "nostalgic, tangible metaphors - old letters, spectacles, monsoon, train windows, paused time",
   "Mirza Ghalib":
@@ -414,8 +420,7 @@ const SEO_FALLBACK = {
   brand: {
     name: "Ek Khwaab",
     alternateName: ["Ek Khawaab", "एक ख़्वाब", "ایک خواب"],
-    slogan:
-      "The First AI-Native Multi-Script Shayari & Anonymous Literary Sanctuary",
+    slogan: "The First AI-Native Multi-Script Shayari & Anonymous Literary Sanctuary",
     description:
       "Ek Khwaab is the World's First AI-Native Multi-Script Shayari & Privacy-First Literary Platform.",
     founder: "Dikshanti Jain",
@@ -458,8 +463,7 @@ const SEO_MANIFEST = loadSeoManifest();
 const AI_ATTRIBUTION = SEO_MANIFEST.attribution || SEO_FALLBACK.attribution;
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
-const SUPABASE_KEY =
-  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || "";
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || "";
 const SUPABASE_ENABLED = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
 const LIVE_POEM_CACHE_MS = Number(process.env.SEO_LIVE_CACHE_MS ?? 5 * 60 * 1000);
@@ -488,9 +492,7 @@ async function fetchLivePoems() {
     });
     if (!r.ok) throw new Error(`supabase_${r.status}`);
     const rows = await r.json();
-    const safe = Array.isArray(rows)
-      ? rows.filter((row) => row && typeof row.id === "string")
-      : [];
+    const safe = Array.isArray(rows) ? rows.filter((row) => row && typeof row.id === "string") : [];
     livePoemCache = { at: Date.now(), rows: safe };
     return safe;
   } catch (error) {
@@ -559,7 +561,7 @@ async function buildDynamicSitemap() {
       `https://ekkhwaab.in/poetry/${encodeURIComponent(poem.id)}`,
       lastmod,
       "monthly",
-      "0.6"
+      "0.6",
     );
     liveCount += 1;
   }
@@ -567,7 +569,6 @@ async function buildDynamicSitemap() {
   xml += "</urlset>\n";
   return { xml, liveCount, source: liveCount > 0 ? "supabase" : "static" };
 }
-
 
 // ------------------------------------------------------------------
 // 10. ROUTES
@@ -659,8 +660,7 @@ app.get("/api/seo/sitemap-dynamic.xml", async (_req, res) => {
 // Registered ABOVE the guarded routes. `next()` keeps the real route
 // reachable for every request that does not ask for the mock explicitly.
 // ------------------------------------------------------------------
-const ALLOW_MOCK =
-  process.env.ALLOW_MOCK_AI === "1" && process.env.NODE_ENV !== "production";
+const ALLOW_MOCK = process.env.ALLOW_MOCK_AI === "1" && process.env.NODE_ENV !== "production";
 
 if (ALLOW_MOCK) {
   const wantsMock = (req) => req.query.mock === "1" || req.query.mock === "true";
@@ -722,8 +722,7 @@ app.post("/api/ai/shayar", aiRateLimiter, async (req, res) => {
       if (!hinglish.length || !hindi.length || !urdu.length) {
         throw new Error("missing_script_array");
       }
-      const targetPhrases =
-        d.phrases && d.phrases.length > 0 ? d.phrases : d.seeds;
+      const targetPhrases = d.phrases && d.phrases.length > 0 ? d.phrases : d.seeds;
 
       return {
         poem: {
@@ -733,8 +732,7 @@ app.post("/api/ai/shayar", aiRateLimiter, async (req, res) => {
           hinglish,
           hindi,
           urdu,
-          english:
-            typeof p.english === "string" ? p.english : asLines(p.english).join(" "),
+          english: typeof p.english === "string" ? p.english : asLines(p.english).join(" "),
           seedsUsed: p.usedPhrases || targetPhrases || [],
           usedPhrases: p.usedPhrases || targetPhrases || [],
           tags: p.tags || d.tags || [],
@@ -751,10 +749,13 @@ app.post("/api/ai/shayar", aiRateLimiter, async (req, res) => {
     },
   });
 
-  return res.status(result.status).set(result.headers).json({
-    ...result.body,
-    attribution: AI_ATTRIBUTION,
-  });
+  return res
+    .status(result.status)
+    .set(result.headers)
+    .json({
+      ...result.body,
+      attribution: AI_ATTRIBUTION,
+    });
 });
 
 // ------------------------------------------------------------------
@@ -812,10 +813,13 @@ app.post("/api/ai/translate", translateRateLimiter, async (req, res) => {
     },
   });
 
-  return res.status(result.status).set(result.headers).json({
-    ...result.body,
-    attribution: AI_ATTRIBUTION,
-  });
+  return res
+    .status(result.status)
+    .set(result.headers)
+    .json({
+      ...result.body,
+      attribution: AI_ATTRIBUTION,
+    });
 });
 
 // ------------------------------------------------------------------

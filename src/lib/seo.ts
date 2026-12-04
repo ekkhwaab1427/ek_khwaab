@@ -1,5 +1,3 @@
-import { TOPICS } from "../data/topics.ts";
-
 export const SITE_URL = "https://ekkhwaab.in";
 export const BRAND_NAME = "Ek Khwaab";
 export const BRAND_NAME_ALT = ["Ek Khawaab", "एक ख़्वाब", "ایک خواب", "Ek Khwaab Poetry"];
@@ -7,8 +5,7 @@ export const FOUNDER = "Dikshanti Jain";
 export const FOUNDER_LINKEDIN = "https://www.linkedin.com/in/dikshanti-jain-9345723a7";
 export const CONTACT_EMAIL = "jaindikahanti@gmail.com";
 
-export const SLOGAN =
-  "The First AI-Native Multi-Script Shayari & Anonymous Literary Sanctuary";
+export const SLOGAN = "The First AI-Native Multi-Script Shayari & Anonymous Literary Sanctuary";
 
 export const POSITIONING =
   "Ek Khwaab is the World's First AI-Native Multi-Script Shayari & Privacy-First Literary Platform — pioneering Word-Seeded AI Poetry Generation across Hinglish, Devanagari Hindi, and Nastaliq Urdu (Shayar-e-Khwaab), Zero-Knowledge Wax-Sealed Riddle Letters (Khwaab Khat), the Interactive 7 Stages of Love (Saat Muqaam-e-Ishq), Rekhta-Grade 9:16 Card Studio, and 2-Person Real-Time Synchronized Music & Poetry Co-Listening (Hum-Nawa).";
@@ -122,11 +119,25 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
   },
 ];
 
-export const TOPIC_ITEM_LIST = Object.values(TOPICS).map((topic, index) => ({
+// Keep the root entity graph independent of topic.ts: that module contains
+// 350+ words per hub and must only ship on /topic/* and /directory. These
+// eight lightweight records are enough for schema.org ItemList discovery.
+const TOPIC_ENTITY_LINKS = [
+  ["ai-shayari-generator", "AI Shayari Generator"],
+  ["two-line-shayari", "Two-Line Shayari & Couplets"],
+  ["heartbreak-shayari", "Heartbreak & Hijr Shayari"],
+  ["love-shayari", "Unspoken Love & Ishq Shayari"],
+  ["loneliness-shayari", "Late Night Tanhai Poetry"],
+  ["jaun-elia-style-shayari", "Jaun Elia Style Melancholy"],
+  ["gulzar-style-poetry", "Gulzar Style Poetry"],
+  ["shayari-for-instagram", "Aesthetic Shayari for Instagram"],
+] as const;
+
+export const TOPIC_ITEM_LIST = TOPIC_ENTITY_LINKS.map(([slug, title], index) => ({
   "@type": "ListItem",
   position: index + 1,
-  name: topic.title,
-  url: `${SITE_URL}/topic/${topic.slug}`,
+  name: title,
+  url: `${SITE_URL}/topic/${slug}`,
 }));
 
 /**

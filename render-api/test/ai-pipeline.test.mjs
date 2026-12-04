@@ -95,6 +95,6 @@ test("canonicalKey separates different situations", () => {
   };
   assert.notEqual(
     canonicalKey("shayar", base),
-    canonicalKey("shayar", { ...base, situation: "airport farewell" })
+    canonicalKey("shayar", { ...base, situation: "airport farewell" }),
   );
 });

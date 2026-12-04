@@ -70,18 +70,18 @@ function findKey() {
 }
 
 function readSitemapLocations() {
-  const candidates = ["dist/sitemap.xml", "public/sitemap.xml"].map((file) =>
-    path.resolve(file)
-  );
+  const candidates = ["dist/sitemap.xml", "public/sitemap.xml"].map((file) => path.resolve(file));
   const file = candidates.find((candidate) => fs.existsSync(candidate));
-  if (!file) fail("No sitemap found. Run `npm run build` or `npx tsx scripts/generate-sitemap.ts` first.");
+  if (!file)
+    fail("No sitemap found. Run `npm run build` or `npx tsx scripts/generate-sitemap.ts` first.");
 
   const xml = fs.readFileSync(file, "utf8");
   const locations = [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)]
     .map((match) => match[1].trim())
     .map((loc) => loc.replace(/&amp;/g, "&"));
 
-  if (locations.length === 0) fail(`Sitemap ${path.relative(process.cwd(), file)} has no <loc> entries.`);
+  if (locations.length === 0)
+    fail(`Sitemap ${path.relative(process.cwd(), file)} has no <loc> entries.`);
   return { file, locations };
 }
 
@@ -173,7 +173,7 @@ async function main() {
   const key = findKey();
   if (!key) {
     fail(
-      "No 32-character hex IndexNow key found. Create public/<32-hex>.txt containing the same key, or set INDEXNOW_KEY."
+      "No 32-character hex IndexNow key found. Create public/<32-hex>.txt containing the same key, or set INDEXNOW_KEY.",
     );
   }
 
@@ -208,7 +208,7 @@ async function main() {
     const verified = await verifyKeyLocation(key);
     if (!verified.ok) {
       fail(
-        `Key file ${SITE_URL}/${key}.txt is not live (${verified.reason}). Deploy public/${key}.txt before pinging.`
+        `Key file ${SITE_URL}/${key}.txt is not live (${verified.reason}). Deploy public/${key}.txt before pinging.`,
       );
     }
     console.log(`✓ Key verified at ${verified.keyUrl}`);

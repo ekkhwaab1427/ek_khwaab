@@ -36,12 +36,12 @@ for (const f of files.sort()) {
   const status = gz <= limit ? "ok" : "FAIL";
   if (gz > limit) failed = true;
   console.log(
-    `${status.padEnd(4)} ${f.padEnd(42)} ${(raw.length / 1024).toFixed(1)} kB raw  ${(gz / 1024).toFixed(1)} kB gz  (limit ${(limit / 1024).toFixed(0)})`
+    `${status.padEnd(4)} ${f.padEnd(42)} ${(raw.length / 1024).toFixed(1)} kB raw  ${(gz / 1024).toFixed(1)} kB gz  (limit ${(limit / 1024).toFixed(0)})`,
   );
 }
 
 console.log(
-  `\n${files.length} JS files · ${(totalRaw / 1024).toFixed(1)} kB raw · ${(totalGz / 1024).toFixed(1)} kB gz`
+  `\n${files.length} JS files · ${(totalRaw / 1024).toFixed(1)} kB raw · ${(totalGz / 1024).toFixed(1)} kB gz`,
 );
 
 if (failed) {

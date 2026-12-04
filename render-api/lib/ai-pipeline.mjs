@@ -447,7 +447,7 @@ export function createAiPipeline({
           } finally {
             clearTimeout(t);
           }
-        })
+        }),
       );
 
       const body = { ...result.clean, cached: false, requestId, meta: result.meta };
@@ -458,8 +458,11 @@ export function createAiPipeline({
 
       // A malformed model response is not a provider outage; do not open the
       // breaker for it or one bad completion takes the service down for 30 s.
-      const providerFailure = code !== "QUEUE_TIMEOUT" && code !== "QUEUE_FULL" &&
-        code !== "PARSE_ERROR" && code !== "VALIDATION_ERROR";
+      const providerFailure =
+        code !== "QUEUE_TIMEOUT" &&
+        code !== "QUEUE_FULL" &&
+        code !== "PARSE_ERROR" &&
+        code !== "VALIDATION_ERROR";
       if (providerFailure) breaker.fail();
 
       const wait = err.status === 429 ? Math.max(err.retryAfter || 2, 2) : 5;
@@ -471,7 +474,7 @@ export function createAiPipeline({
           code,
           status: err.status ?? null,
           wait,
-        })
+        }),
       );
 
       // Honest, non-500 degradation: the client renders curated content.

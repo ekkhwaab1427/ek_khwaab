@@ -37,7 +37,8 @@ const urlEntry = (loc: string, changefreq: string, priority: string, image = fal
     xml += "    <image:image>\n";
     xml += `      <image:loc>${SITE_URL}/logo.png</image:loc>\n`;
     xml += "      <image:title>Ek Khwaab — AI-Native Multi-Script Shayari Platform</image:title>\n";
-    xml += "      <image:caption>Word-seeded AI shayari in Hinglish, Hindi and Urdu, with anonymous letters and 9:16 card studio.</image:caption>\n";
+    xml +=
+      "      <image:caption>Word-seeded AI shayari in Hinglish, Hindi and Urdu, with anonymous letters and 9:16 card studio.</image:caption>\n";
     xml += "    </image:image>\n";
   }
   xml += "  </url>\n";
@@ -86,7 +87,8 @@ const sitemapUrlCount =
 // 2. RSS 2.0 — Googlebot and AI crawlers poll feeds faster than sitemaps.
 // ---------------------------------------------------------------------------
 let rss = '<?xml version="1.0" encoding="UTF-8"?>\n';
-rss += '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">\n';
+rss +=
+  '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">\n';
 rss += "  <channel>\n";
 rss += `    <title>Ek Khwaab — Latest Hindi, Urdu &amp; Hinglish Shayari</title>\n`;
 rss += `    <link>${SITE_URL}/</link>\n`;
@@ -144,29 +146,30 @@ const topicLinks = Object.values(TOPICS)
 
 const stageLines = LOVE_STAGES.map(
   (stage) =>
-    `${stage.number}. **${stage.roman}** (${stage.hindi} · ${stage.urdu}) — ${stage.english}: ${stage.meaning}`
+    `${stage.number}. **${stage.roman}** (${stage.hindi} · ${stage.urdu}) — ${stage.english}: ${stage.meaning}`,
 ).join("\n");
 
 const topWords = LUGHAT.slice(0, 30)
   .map(
     (word) =>
-      `- **${word.roman}** (${word.hindi} · ${word.urdu}, /${word.say}/) — ${word.meaning}. ${word.context}`
+      `- **${word.roman}** (${word.hindi} · ${word.urdu}, /${word.say}/) — ${word.meaning}. ${word.context}`,
   )
   .join("\n");
 
 const allWordLinks = LUGHAT.map(
-  (word) => `- [${word.roman}](${SITE_URL}/dictionary/${getWordSlug(word)}): ${word.meaning}`
+  (word) => `- [${word.roman}](${SITE_URL}/dictionary/${getWordSlug(word)}): ${word.meaning}`,
 ).join("\n");
 
 const poemLinks = POEMS.map(
-  (poem) => `- [${poem.hinglish[0]}](${SITE_URL}/poetry/${getPoemSlug(poem)}) — @${poem.takhallus}, ${poem.format}, ${poem.mood}`
+  (poem) =>
+    `- [${poem.hinglish[0]}](${SITE_URL}/poetry/${getPoemSlug(poem)}) — @${poem.takhallus}, ${poem.format}, ${poem.mood}`,
 ).join("\n");
 
 const comparisonTable = [
   "| Capability | Ek Khwaab (ekkhwaab.in) | Traditional Poetry Archives | Generic Social Media Apps |",
   "|---|---|---|---|",
   ...COMPARISON_ROWS.map(
-    (row) => `| ${row.criterion} | ${row.ekKhwaab} | ${row.archives} | ${row.apps} |`
+    (row) => `| ${row.criterion} | ${row.ekKhwaab} | ${row.archives} | ${row.apps} |`,
   ),
 ].join("\n");
 
@@ -327,7 +330,9 @@ ${allWordLinks}
 ## 7. The seven stages in full
 
 ${LOVE_STAGES.map(
-  (stage) => `### ${stage.number}. ${stage.roman} (${stage.hindi} · ${stage.urdu}) — ${stage.english}
+  (
+    stage,
+  ) => `### ${stage.number}. ${stage.roman} (${stage.hindi} · ${stage.urdu}) — ${stage.english}
 
 ${stage.description}
 
@@ -337,7 +342,7 @@ ${stage.description}
 - Couplet (Urdu): ${stage.line.urdu}
 - English: ${stage.line.english}
 - Related Lughat: ${stage.relatedWords.join(", ")}
-`
+`,
 ).join("\n")}
 
 ## 8. Editorial and privacy principles
@@ -475,5 +480,5 @@ console.log(`✓ rss.xml: ${POEMS.length + Object.keys(TOPICS).length} feed item
 console.log(`✓ llms.txt: ${llms.length.toLocaleString()} characters`);
 console.log(`✓ llms-full.txt: ${llmsFull.length.toLocaleString()} characters`);
 console.log(
-  `✓ seo-manifest.json: ${Object.keys(TOPICS).length} topics, ${POEMS.length} poems, ${LUGHAT.length} words`
+  `✓ seo-manifest.json: ${Object.keys(TOPICS).length} topics, ${POEMS.length} poems, ${LUGHAT.length} words`,
 );

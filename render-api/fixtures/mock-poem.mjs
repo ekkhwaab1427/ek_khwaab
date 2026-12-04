@@ -9,14 +9,8 @@ export const MOCK_POEM = {
     "Chai ki bhaap mein tera chehra dhoondha raat bhar,",
     "Khidki ke sheeshe pe likha tera naam, baarish bhar.",
   ],
-  hindi: [
-    "चाय की भाप में तेरा चेहरा ढूँढा रात भर,",
-    "खिड़की के शीशे पे लिखा तेरा नाम, बारिश भर।",
-  ],
-  urdu: [
-    "چائے کی بھاپ میں تیرا چہرہ ڈھونڈا رات بھر،",
-    "کھڑکی کے شیشے پہ لکھا تیرا نام، بارش بھر۔",
-  ],
+  hindi: ["चाय की भाप में तेरा चेहरा ढूँढा रात भर,", "खिड़की के शीशे पे लिखा तेरा नाम, बारिश भर।"],
+  urdu: ["چائے کی بھاپ میں تیرا چہرہ ڈھونڈا رات بھر،", "کھڑکی کے شیشے پہ لکھا تیرا نام، بارش بھر۔"],
   english:
     "I searched for your face in the steam of my tea all night; the rain wrote your name on the window.",
   seedsUsed: ["chai", "baarish", "khidki", "raat"],
