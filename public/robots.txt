@@ -21,6 +21,7 @@ Allow: /topic
 
 # Private or non-content surfaces.
 Disallow: /private-vault
+Disallow: /admin
 Disallow: /api/
 Disallow: /profile
 Disallow: /auth

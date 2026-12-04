@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AiPoetRouteImport } from './routes/ai-poet'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as CardStudioRouteImport } from './routes/card-studio'
@@ -32,6 +33,11 @@ import { Route as TopicTopicRouteImport } from './routes/topic.$topic'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AiPoetRoute = AiPoetRouteImport.update({
@@ -127,6 +133,7 @@ const TopicTopicRoute = TopicTopicRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
   '/ai-poet': typeof AiPoetRoute
   '/auth': typeof AuthRoute
   '/card-studio': typeof CardStudioRoute
@@ -148,6 +155,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
   '/ai-poet': typeof AiPoetRoute
   '/auth': typeof AuthRoute
   '/card-studio': typeof CardStudioRoute
@@ -170,6 +178,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
   '/ai-poet': typeof AiPoetRoute
   '/auth': typeof AuthRoute
   '/card-studio': typeof CardStudioRoute
@@ -193,6 +202,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/admin'
     | '/ai-poet'
     | '/auth'
     | '/card-studio'
@@ -214,6 +224,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/admin'
     | '/ai-poet'
     | '/auth'
     | '/card-studio'
@@ -235,6 +246,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/admin'
     | '/ai-poet'
     | '/auth'
     | '/card-studio'
@@ -257,6 +269,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdminRoute: typeof AdminRoute
   AiPoetRoute: typeof AiPoetRoute
   AuthRoute: typeof AuthRoute
   CardStudioRoute: typeof CardStudioRoute
@@ -284,6 +297,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/ai-poet': {
@@ -417,6 +437,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdminRoute: AdminRoute,
   AiPoetRoute: AiPoetRoute,
   AuthRoute: AuthRoute,
   CardStudioRoute: CardStudioRoute,

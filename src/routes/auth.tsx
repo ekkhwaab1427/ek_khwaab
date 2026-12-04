@@ -328,7 +328,11 @@ function Auth() {
     }
     setLoading(true);
     try {
-      await sendPasswordResetEmail(resetEmail.trim());
+      const res = await sendPasswordResetEmail(resetEmail.trim());
+      if (!res.success) {
+        toast.error(res.error || "Could not send the reset email.");
+        return;
+      }
       setResetSent(true);
     } finally {
       setLoading(false);
@@ -420,6 +424,10 @@ function Auth() {
                   <li>Click the confirmation link.</li>
                   <li>You'll come back here, signed in.</li>
                 </ol>
+                <p className="mt-2 text-[11px] leading-relaxed text-subtle">
+                  Confirmation mail can take a minute. Supabase allows only a few auth emails
+                  per hour; if nothing arrives, wait an hour before resending.
+                </p>
               </div>
               <div className="space-y-3 pt-2">
                 <button

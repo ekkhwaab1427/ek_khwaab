@@ -90,6 +90,8 @@ export type Database = {
           daad_count: number;
           created_at: string;
           updated_at: string;
+          is_featured?: boolean;
+          priority?: number;
         };
         Insert: {
           id?: string;
@@ -105,6 +107,8 @@ export type Database = {
           daad_count?: number;
           created_at?: string;
           updated_at?: string;
+          is_featured?: boolean;
+          priority?: number;
         };
         Update: {
           id?: string;
@@ -120,6 +124,8 @@ export type Database = {
           daad_count?: number;
           created_at?: string;
           updated_at?: string;
+          is_featured?: boolean;
+          priority?: number;
         };
         Relationships: [
           {
@@ -379,6 +385,8 @@ export type Database = {
           daad_count: number;
           created_at: string;
           is_owner: boolean;
+          is_featured?: boolean;
+          priority?: number;
         };
         Relationships: [];
       };
@@ -460,6 +468,8 @@ export type Database = {
           daad_count: number;
           created_at: string;
           is_owner: boolean;
+          is_featured?: boolean;
+          priority?: number;
           recent_comments: {
             id: string;
             comment_text: string;
@@ -467,6 +477,24 @@ export type Database = {
             takhallus: string | null;
           }[] | null;
         }[];
+      };
+      is_app_admin: {
+        Args: {
+          p_user_id?: string | null;
+        };
+        Returns: boolean;
+      };
+      admin_dashboard: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      admin_set_poem_priority: {
+        Args: {
+          p_poem_id: string;
+          p_featured: boolean;
+          p_priority?: number;
+        };
+        Returns: boolean;
       };
       get_my_shayar_profile: {
         Args: Record<PropertyKey, never>;

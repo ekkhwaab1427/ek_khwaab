@@ -75,10 +75,22 @@ async function loadMyInteractions(
     ]);
     const ids = (rows: { poem_id: string }[] | null) =>
       (rows ?? []).map((r) => r.poem_id).filter((id): id is string => Boolean(id));
+
+    // The hardened view may not be deployed yet. The base table still gives an
+    // accurate published count for the rank badge.
+    let poemCount = mine.count ?? 0;
+    if (mine.error) {
+      const fallback = await supabase
+        .from("poems")
+        .select("id", { count: "exact", head: true })
+        .eq("shayar_uid", poetId);
+      poemCount = fallback.count ?? 0;
+    }
+
     return {
       liked: ids(likes.data as { poem_id: string }[] | null),
       saved: ids(marks.data as { poem_id: string }[] | null),
-      poemCount: mine.count ?? 0,
+      poemCount,
     };
   } catch {
     return { liked: [], saved: [], poemCount: 0 };

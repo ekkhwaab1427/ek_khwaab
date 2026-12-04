@@ -4,6 +4,7 @@ import {
   encodeCursor,
   decodeCursor,
   toPoem,
+  isFeaturedPoem,
   fetchFeedPage,
   patchFeedPoem,
   removeFeedPoem,
@@ -111,6 +112,31 @@ describe("feed-cache unit & QueryClient integration", () => {
       expect(poem.takhallus).toBe("Gumnaam_Shayar");
       expect(poem.format).toBe("Sher");
       expect(poem.tags).toEqual(["#IshqEHaqeeqi"]);
+    });
+
+    it("turns the admin pin marker into a public #featured tag", () => {
+      const row: FeedRow = {
+        id: "p3",
+        shayar_uid: "#EK-1042",
+        takhallus: "Mirza",
+        hinglish_text: "Ek khwaab\nAur teri yaad",
+        hindi_text: null,
+        urdu_text: null,
+        english_translation: null,
+        mood_tag: "Quiet Longing",
+        format_type: "Sher",
+        seed_words: ["__ek_featured", "chai"],
+        is_gumnaam: false,
+        daad_count: 0,
+        created_at: "2026-11-26T00:00:00Z",
+        is_owner: false,
+        recent_comments: null,
+      };
+
+      const poem = toPoem(row);
+      expect(poem.tags).toEqual(["#featured", "#chai"]);
+      expect(poem.tags).not.toContain("#__ek_featured");
+      expect(isFeaturedPoem(poem)).toBe(true);
     });
   });
 

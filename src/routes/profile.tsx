@@ -4,6 +4,7 @@ import { Lock, LogOut, ShieldCheck, KeyRound, CheckCircle2, Bookmark, Feather, M
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import { updateVaultPassword, signOut, updatePublicTakhallus } from "@/lib/auth.service";
+import { getAdminSession } from "@/lib/admin.service";
 import { fetchMySavedPoems } from "@/lib/poems.service";
 import { PoemCard } from "@/components/PoemCard";
 import { IdBadge, RankBadge, btnOutline, btnPrimary, card, input, label } from "@/components/kit";
@@ -37,6 +38,7 @@ function Profile() {
   // Pen Name Customization state
   const [penDraft, setPenDraft] = useState(u?.penName || "");
   const [penLoading, setPenLoading] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   // Live bookmarks: the feed's saved poems live in Supabase, not in the seed
   // store, so hydrate them once per signed-in reader.
@@ -58,6 +60,16 @@ function Profile() {
       active = false;
     };
   }, [u, s.set]);
+
+  useEffect(() => {
+    let active = true;
+    void getAdminSession().then((result) => {
+      if (active) setIsAdmin(Boolean(result.admin));
+    });
+    return () => {
+      active = false;
+    };
+  }, [u?.poetId]);
 
   if (!u) {
     return (
@@ -168,6 +180,14 @@ function Profile() {
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             <IdBadge id={u.poetId} />
             <RankBadge count={Math.max(s.myPoemCount, mine.length)} />
+            {isAdmin && (
+              <Link
+                to="/admin"
+                className="flex items-center gap-1 rounded-full border border-gold-line bg-cashmere px-2.5 py-0.5 text-[11px] font-semibold text-gold-ink transition hover:border-gold sm:text-xs"
+              >
+                <ShieldCheck className="size-3.5" /> Admin desk
+              </Link>
+            )}
             <span className="flex items-center gap-1 rounded-full bg-secondary px-2.5 py-0.5 text-[11px] text-muted-foreground sm:text-xs">
               <ShieldCheck className="size-3.5 text-royal" /> Your real identity stays private
             </span>

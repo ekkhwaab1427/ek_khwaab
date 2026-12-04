@@ -21,17 +21,46 @@ export type AuthResponse = {
 
 /**
  * Safely resolves the live redirect URL for auth email operations (confirmation, recovery).
- * Always pulls from the current browser origin at runtime, falling back to verified environment variables in SSR.
+ * The canonical site URL wins for deployed/preview builds so the link is always
+ * present in the Supabase redirect allow-list. Localhost stays local for dev.
  */
 export function getAuthRedirectUrl(path: string = "/auth"): string {
-  let origin = "https://ekkhwaab.in";
+  const configured =
+    (typeof import.meta !== "undefined" && import.meta.env?.["VITE_SITE_URL"]) ||
+    (typeof process !== "undefined" && (process.env["VITE_SITE_URL"] || process.env["SITE_URL"])) ||
+    "";
+
+  let origin = (configured || "https://ekkhwaab.in").replace(/\/+$/, "");
   if (typeof window !== "undefined" && window.location?.origin) {
-    origin = window.location.origin;
-  } else if (typeof process !== "undefined" && process.env) {
-    origin = process.env["VITE_SITE_URL"] || process.env["SITE_URL"] || origin;
+    const browserOrigin = window.location.origin;
+    const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(browserOrigin);
+    if (isLocal || !configured) origin = browserOrigin;
   }
+
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
   return `${origin.replace(/\/+$/, "")}${cleanPath}`;
+}
+
+/**
+ * Supabase's built-in mailer has a very small hourly allowance and surfaces
+ * provider failures as raw errors. Translate the common ones into an action the
+ * reader (or the site owner) can actually take.
+ */
+export function explainAuthEmailError(message: string): string {
+  const lower = message.toLowerCase();
+
+  if (/rate limit|too many|once every|security purposes|email limit/.test(lower)) {
+    return "Supabase is throttling confirmation emails for this address. Wait about an hour, then resend once. For reliable delivery the site owner should connect custom SMTP in Supabase → Authentication → Emails.";
+  }
+  if (
+    /smtp|mailer|error sending|email provider|sending confirmation|sending recovery/.test(lower)
+  ) {
+    return "Supabase could not hand the email to a mail provider. The site owner needs to configure custom SMTP (for example Resend or Brevo) in Supabase → Authentication → Emails, then verify the sending domain.";
+  }
+  if (/redirect|not allowed|url/.test(lower)) {
+    return "The confirmation link points to a URL that is not allow-listed. Add https://ekkhwaab.in/auth (and your localhost origin) under Supabase → Authentication → URL Configuration → Redirect URLs.";
+  }
+  return message;
 }
 
 /**
@@ -74,12 +103,24 @@ export async function signUpWithVault(payload: SignUpPayload): Promise<AuthRespo
     });
 
     if (authError) {
-      return { user: null, error: authError.message };
+      return { user: null, error: explainAuthEmailError(authError.message) };
     }
 
     const authUserId = authData.user?.id;
     if (!authUserId) {
       return { user: null, error: "Failed to create user account. Please try again." };
+    }
+
+    // Supabase deliberately obfuscates an existing confirmed account: signUp
+    // succeeds with an empty identities array and sends no new email. Say so
+    // instead of leaving the reader waiting for a message that will never come.
+    const identities = authData.user?.identities;
+    if (Array.isArray(identities) && identities.length === 0) {
+      return {
+        user: null,
+        error:
+          "This email already has an account. Sign in instead, or use a different email address.",
+      };
     }
 
     // When email confirmation is required by Supabase, session is null until user clicks email link
@@ -261,7 +302,7 @@ export async function sendPasswordResetEmail(email: string): Promise<{ success: 
       redirectTo: redirectUrl,
     });
     if (error) {
-      return { success: false, error: error.message };
+      return { success: false, error: explainAuthEmailError(error.message) };
     }
     return { success: true, error: null };
   } catch (err: unknown) {
@@ -288,7 +329,7 @@ export async function resendConfirmationEmail(email: string): Promise<{ success:
       },
     });
     if (error) {
-      return { success: false, error: error.message };
+      return { success: false, error: explainAuthEmailError(error.message) };
     }
     return { success: true, error: null };
   } catch (err: unknown) {
