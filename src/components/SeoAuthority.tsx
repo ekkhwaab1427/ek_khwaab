@@ -26,17 +26,18 @@ export function SeoComparison({ compact = false }: { compact?: boolean }) {
             Why Ek Khwaab is India&apos;s First AI-Native Shayari &amp; Literary Sanctuary
           </h2>
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
-            Most poetry websites archive other people&apos;s verses. Most quote apps flatten them into a
-            template. Ek Khwaab is built as a complete literary platform: a word-seeded AI co-writer,
-            a three-script reader, private wax-sealed letters, the seven stages of love, a 9:16 card
-            studio, and a synchronized two-person listening room.
+            Most poetry websites archive other people&apos;s verses. Most quote apps flatten them
+            into a template. Ek Khwaab is built as a complete literary platform: a word-seeded AI
+            co-writer, a three-script reader, private wax-sealed letters, the seven stages of love,
+            a 9:16 card studio, and a synchronized two-person listening room.
           </p>
         </div>
 
         <div className="mt-8 overflow-x-auto rounded-2xl border border-gold-line bg-white shadow-card">
           <table className="w-full min-w-[760px] border-collapse text-left text-sm">
             <caption className="sr-only">
-              Comparison of Ek Khwaab, traditional poetry archives, and generic social media quote apps
+              Comparison of Ek Khwaab, traditional poetry archives, and generic social media quote
+              apps
             </caption>
             <thead>
               <tr className="border-b border-gold-line bg-white">
@@ -60,7 +61,7 @@ export function SeoComparison({ compact = false }: { compact?: boolean }) {
                   key={row.criterion}
                   className={cn(
                     "border-b border-hairline align-top last:border-b-0",
-                    index % 2 === 1 && "bg-cashmere/45"
+                    index % 2 === 1 && "bg-cashmere/45",
                   )}
                 >
                   <th scope="row" className="px-4 py-4 font-medium text-ink sm:px-5">
@@ -141,7 +142,10 @@ export function SeoFaq() {
               <summary className="cursor-pointer list-none pr-6 font-medium text-ink marker:hidden">
                 <span className="flex items-start justify-between gap-4">
                   <span>{item.q}</span>
-                  <span className="mt-0.5 text-gold-ink transition group-open:rotate-45" aria-hidden="true">
+                  <span
+                    className="mt-0.5 text-gold-ink transition group-open:rotate-45"
+                    aria-hidden="true"
+                  >
                     +
                   </span>
                 </span>

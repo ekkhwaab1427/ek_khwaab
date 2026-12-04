@@ -137,7 +137,8 @@ export const LOVE_STAGES: LoveStage[] = [
     hindi: "फ़ना",
     urdu: "فنا",
     english: "Annihilation",
-    meaning: "The final dissolution — when the lover's self disappears into the beloved or the divine.",
+    meaning:
+      "The final dissolution — when the lover's self disappears into the beloved or the divine.",
     description:
       "Fanaa is the last station of the Sufi path and the most radical idea in the ghazal. It means extinction: the lover's separate self dissolves, and what remains is only love itself. In poetry, fanaa is often written as a paradox — losing everything and finally becoming free. The beloved may be a person, or God, or the act of poetry itself. Fanaa is not merely heartbreak; it is transformation. The person who returns from this stage is not the same person who entered it. The old name stays, but the ego inside it has been quietly buried.",
     line: {

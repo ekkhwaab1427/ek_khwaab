@@ -16,19 +16,28 @@ export const Route = createFileRoute("/stages-of-love")({
         content:
           "Explore Saat Muqaam-e-Ishq — Dilkashi, Uns, Ishq, Aqeedat, Ibadat, Junoon and Fanaa. The seven stages of love in Urdu and Sufi poetry, with multi-script couplets and Lughat vocabulary.",
       },
-      { name: "keywords", content: "7 stages of love, saat muqaam e ishq, dilkashi, uns, ishq, aqeedat, ibadat, junoon, fanaa, sufi poetry, urdu poetry" },
-      { property: "og:title", content: "7 Stages of Love (Saat Muqaam-e-Ishq) in Urdu Poetry | Ek Khwaab" },
+      {
+        name: "keywords",
+        content:
+          "7 stages of love, saat muqaam e ishq, dilkashi, uns, ishq, aqeedat, ibadat, junoon, fanaa, sufi poetry, urdu poetry",
+      },
+      {
+        property: "og:title",
+        content: "7 Stages of Love (Saat Muqaam-e-Ishq) in Urdu Poetry | Ek Khwaab",
+      },
       {
         property: "og:description",
-        content: "From the first glance to the dissolution of the self — the seven stations of love explained with couplets.",
+        content:
+          "From the first glance to the dissolution of the self — the seven stations of love explained with couplets.",
       },
       { property: "og:url", content: `${SITE_URL}/stages-of-love` },
       { name: "twitter:title", content: "Saat Muqaam-e-Ishq — 7 Stages of Love" },
-      { name: "twitter:description", content: "Dilkashi, Uns, Ishq, Aqeedat, Ibadat, Junoon, Fanaa." },
+      {
+        name: "twitter:description",
+        content: "Dilkashi, Uns, Ishq, Aqeedat, Ibadat, Junoon, Fanaa.",
+      },
     ],
-    links: [
-      { rel: "canonical", href: `${SITE_URL}/stages-of-love` },
-    ],
+    links: [{ rel: "canonical", href: `${SITE_URL}/stages-of-love` }],
   }),
   component: StagesOfLovePage,
 });
@@ -70,15 +79,19 @@ function StagesOfLovePage() {
 
   return (
     <div className="mx-auto max-w-5xl px-3.5 py-6 sm:px-6 md:px-12 md:py-14">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
-      />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
 
-      <nav aria-label="Breadcrumb" className="mb-6 flex items-center gap-2 text-xs text-muted-foreground">
-        <Link to="/" className="hover:text-ink">Home</Link>
+      <nav
+        aria-label="Breadcrumb"
+        className="mb-6 flex items-center gap-2 text-xs text-muted-foreground"
+      >
+        <Link to="/" className="hover:text-ink">
+          Home
+        </Link>
         <span>/</span>
-        <Link to="/directory" className="hover:text-ink">Directory</Link>
+        <Link to="/directory" className="hover:text-ink">
+          Directory
+        </Link>
         <span>/</span>
         <span className="font-semibold text-ink">7 Stages of Love</span>
       </nav>
@@ -91,19 +104,20 @@ function StagesOfLovePage() {
 
       <div className="rounded-2xl border border-gold-line bg-cashmere p-6 sm:p-8">
         <p className="text-sm leading-relaxed text-ink/90">
-          Saat Muqaam-e-Ishq is the traditional arc of love in Urdu and Sufi literature. It begins with{" "}
-          <b>Dilkashi</b>, the first pull of attraction, and ends with <b>Fanaa</b>, the dissolution of the
-          lover&apos;s separate self. The stages are not a checklist. A heart can move backward, stall at
-          <b> Uns</b> for years, or mistake <b>Junoon</b> for depth. What makes the map useful is not its
-          certainty but its vocabulary: it gives a name to each weather inside love, so a feeling can be
-          recognised instead of merely endured.
+          Saat Muqaam-e-Ishq is the traditional arc of love in Urdu and Sufi literature. It begins
+          with <b>Dilkashi</b>, the first pull of attraction, and ends with <b>Fanaa</b>, the
+          dissolution of the lover&apos;s separate self. The stages are not a checklist. A heart can
+          move backward, stall at
+          <b> Uns</b> for years, or mistake <b>Junoon</b> for depth. What makes the map useful is
+          not its certainty but its vocabulary: it gives a name to each weather inside love, so a
+          feeling can be recognised instead of merely endured.
         </p>
         <p className="mt-4 text-sm leading-relaxed text-ink/90">
           Classical poets rarely announce the stages in order. Ghalib lives in the tension between{" "}
-          <b>Aqeedat</b> and <b>Junoon</b>; Mir returns again and again to the silence of <b>Uns</b>; the
-          Sufi tradition understands <b>Fanaa</b> as the threshold of divine love. The seven stations below
-          are therefore a reading map, not a rulebook. Follow them in sequence, or open the one that matches
-          the season you are in.
+          <b>Aqeedat</b> and <b>Junoon</b>; Mir returns again and again to the silence of <b>Uns</b>
+          ; the Sufi tradition understands <b>Fanaa</b> as the threshold of divine love. The seven
+          stations below are therefore a reading map, not a rulebook. Follow them in sequence, or
+          open the one that matches the season you are in.
         </p>
       </div>
 
@@ -135,24 +149,41 @@ function StagesOfLovePage() {
                 </div>
 
                 <p className="mt-3 text-sm font-medium text-ink">{stage.meaning}</p>
-                <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{stage.description}</p>
+                <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                  {stage.description}
+                </p>
 
                 <div className="mt-5 space-y-3 rounded-2xl border border-hairline bg-secondary/50 p-4 sm:p-5">
                   <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Hinglish</span>
-                    <p className="mt-1 font-serif text-base italic text-ink">{stage.line.hinglish}</p>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Hinglish
+                    </span>
+                    <p className="mt-1 font-serif text-base italic text-ink">
+                      {stage.line.hinglish}
+                    </p>
                   </div>
                   <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-crimson">हिन्दी</span>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-crimson">
+                      हिन्दी
+                    </span>
                     <p className="deva mt-1 text-sm text-ink">{stage.line.hindi}</p>
                   </div>
                   <div dir="rtl">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-royal" dir="ltr">اردو</span>
+                    <span
+                      className="text-[10px] font-semibold uppercase tracking-wider text-royal"
+                      dir="ltr"
+                    >
+                      اردو
+                    </span>
                     <p className="urdu mt-1 text-base text-ink">{stage.line.urdu}</p>
                   </div>
                   <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-gold-ink">English meaning</span>
-                    <p className="mt-1 font-serif text-sm italic text-muted-foreground">{stage.line.english}</p>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-gold-ink">
+                      English meaning
+                    </span>
+                    <p className="mt-1 font-serif text-sm italic text-muted-foreground">
+                      {stage.line.english}
+                    </p>
                   </div>
                 </div>
 
@@ -182,15 +213,21 @@ function StagesOfLovePage() {
           <Feather className="size-4 text-crimson" /> Write your own stage
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          Take the stage that matches your present. Add three seed words from your own life — a place, an
-          object, a sentence you never said — and ask Shayar-e-Khwaab for a couplet. Then read it in
-          Hinglish, Hindi and Urdu before you decide which version is true.
+          Take the stage that matches your present. Add three seed words from your own life — a
+          place, an object, a sentence you never said — and ask Shayar-e-Khwaab for a couplet. Then
+          read it in Hinglish, Hindi and Urdu before you decide which version is true.
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
-          <Link to="/ai-poet" className="inline-flex items-center gap-1.5 rounded-full bg-crimson px-5 py-2.5 text-sm font-medium text-white hover:bg-crimson-hover">
+          <Link
+            to="/ai-poet"
+            className="inline-flex items-center gap-1.5 rounded-full bg-crimson px-5 py-2.5 text-sm font-medium text-white hover:bg-crimson-hover"
+          >
             <Sparkles className="size-4" /> Generate a verse
           </Link>
-          <Link to="/dictionary" className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-white px-5 py-2.5 text-sm font-medium text-ink hover:border-royal">
+          <Link
+            to="/dictionary"
+            className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-white px-5 py-2.5 text-sm font-medium text-ink hover:border-royal"
+          >
             Explore the Lughat <ArrowRight className="size-4" />
           </Link>
         </div>

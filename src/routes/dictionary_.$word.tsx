@@ -1,6 +1,15 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { safeJsonLd } from "@/lib/security";
-import { Volume2, ArrowLeft, BookOpen, Sparkles, ArrowRight, Share2, Copy, Check } from "lucide-react";
+import {
+  Volume2,
+  ArrowLeft,
+  BookOpen,
+  Sparkles,
+  ArrowRight,
+  Share2,
+  Copy,
+  Check,
+} from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { LUGHAT, findWordBySlug, getWordSlug, type Word } from "@/data/lughat";
@@ -29,7 +38,10 @@ export const Route = createFileRoute("/dictionary_/$word")({
       meta: [
         { title },
         { name: "description", content: description },
-        { name: "keywords", content: `${word.roman} meaning, ${word.hindi} meaning, ${word.urdu} meaning, urdu dictionary, hindi dictionary, poetry words, lughat, ${word.meaning}` },
+        {
+          name: "keywords",
+          content: `${word.roman} meaning, ${word.hindi} meaning, ${word.urdu} meaning, urdu dictionary, hindi dictionary, poetry words, lughat, ${word.meaning}`,
+        },
         { property: "og:title", content: title },
         { property: "og:description", content: description },
         { property: "og:url", content: canonical },
@@ -37,9 +49,7 @@ export const Route = createFileRoute("/dictionary_/$word")({
         { name: "twitter:title", content: title },
         { name: "twitter:description", content: description },
       ],
-      links: [
-        { rel: "canonical", href: canonical },
-      ],
+      links: [{ rel: "canonical", href: canonical }],
     };
   },
   component: DictionaryWordPage,
@@ -86,29 +96,33 @@ function DictionaryWordPage() {
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "DefinedTerm",
-    "name": word.roman,
-    "alternateName": [word.hindi, word.urdu],
-    "description": word.meaning,
-    "inDefinedTermSet": {
+    name: word.roman,
+    alternateName: [word.hindi, word.urdu],
+    description: word.meaning,
+    inDefinedTermSet: {
       "@type": "DefinedTermSet",
-      "name": "Ek Khwaab Urdu & Hindi Poetry Lughat",
-      "url": "https://ekkhwaab.in/dictionary",
+      name: "Ek Khwaab Urdu & Hindi Poetry Lughat",
+      url: "https://ekkhwaab.in/dictionary",
     },
-    "url": `https://ekkhwaab.in/dictionary/${slug}`,
+    url: `https://ekkhwaab.in/dictionary/${slug}`,
   };
 
   return (
     <div className="mx-auto max-w-4xl px-3.5 py-6 sm:px-6 md:px-10 md:py-12">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
-      />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
 
       {/* Breadcrumb Navigation */}
-      <nav aria-label="Breadcrumb" className="mb-6 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <Link to="/" className="hover:text-ink">Home</Link>
+      <nav
+        aria-label="Breadcrumb"
+        className="mb-6 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+      >
+        <Link to="/" className="hover:text-ink">
+          Home
+        </Link>
         <span>/</span>
-        <Link to="/dictionary" className="hover:text-ink">Poetry Dictionary (Lughat)</Link>
+        <Link to="/dictionary" className="hover:text-ink">
+          Poetry Dictionary (Lughat)
+        </Link>
         <span>/</span>
         <span className="font-semibold text-ink">{word.roman}</span>
       </nav>
@@ -123,12 +137,11 @@ function DictionaryWordPage() {
             <h1 className="mt-4 text-3xl sm:text-4xl md:text-5xl font-semibold text-ink tracking-tight">
               {word.roman}{" "}
               <span className="text-2xl sm:text-3xl font-normal text-muted-foreground">
-                (<span className="deva">{word.hindi}</span> · <span className="urdu text-2xl">{word.urdu}</span>)
+                (<span className="deva">{word.hindi}</span> ·{" "}
+                <span className="urdu text-2xl">{word.urdu}</span>)
               </span>
             </h1>
-            <p className="mt-3 text-lg font-medium text-royal">
-              {word.meaning}
-            </p>
+            <p className="mt-3 text-lg font-medium text-royal">{word.meaning}</p>
           </div>
 
           <div className="flex items-center gap-2">
@@ -155,7 +168,9 @@ function DictionaryWordPage() {
         <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-hairline pt-6 text-xs text-muted-foreground">
           <div className="flex items-center gap-1.5">
             <span className="font-semibold text-ink">Pronunciation:</span>
-            <span className="font-mono text-ink bg-secondary px-2.5 py-1 rounded-md">/{word.say}/</span>
+            <span className="font-mono text-ink bg-secondary px-2.5 py-1 rounded-md">
+              /{word.say}/
+            </span>
           </div>
           {word.origin && (
             <div className="flex items-center gap-1.5">
@@ -168,9 +183,7 @@ function DictionaryWordPage() {
         {/* Literary Nuance & Context */}
         <div className="mt-8 space-y-4">
           <h2 className="text-base font-semibold text-ink">Literary Nuance & Poetic Usage</h2>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            {word.context}
-          </p>
+          <p className="text-sm leading-relaxed text-muted-foreground">{word.context}</p>
           {word.nuance && (
             <div className="rounded-2xl border border-hairline bg-secondary/50 p-4 sm:p-5 text-xs sm:text-sm leading-relaxed text-ink/90">
               <p className="font-semibold text-royal mb-1">In Classical & Modern Poetry:</p>
@@ -184,9 +197,7 @@ function DictionaryWordPage() {
           <span className="text-xs font-semibold uppercase tracking-wider text-crimson">
             Shayari Example in Roman Hinglish
           </span>
-          <p className="mt-2 font-serif text-lg sm:text-xl italic text-ink">
-            "{word.example}"
-          </p>
+          <p className="mt-2 font-serif text-lg sm:text-xl italic text-ink">"{word.example}"</p>
         </div>
 
         {/* Secondary Couplet Example (Multi-script if available) */}
@@ -197,15 +208,15 @@ function DictionaryWordPage() {
                 Classical Couplet Tribute
               </span>
               {word.secondaryExample.poet && (
-                <span className="text-xs font-semibold text-ink">— {word.secondaryExample.poet}</span>
+                <span className="text-xs font-semibold text-ink">
+                  — {word.secondaryExample.poet}
+                </span>
               )}
             </div>
             <p className="mt-2 font-serif text-base sm:text-lg italic text-ink">
               "{word.secondaryExample.hinglish}"
             </p>
-            <p className="mt-2 text-base deva text-ink">
-              {word.secondaryExample.hindi}
-            </p>
+            <p className="mt-2 text-base deva text-ink">{word.secondaryExample.hindi}</p>
             <p className="mt-2 text-lg urdu text-ink" dir="rtl">
               {word.secondaryExample.urdu}
             </p>
@@ -217,7 +228,9 @@ function DictionaryWordPage() {
       {matchingPoems.length > 0 && (
         <section className="mt-8">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg font-semibold text-ink">Poems on Ek Khwaab Featuring "{word.roman}"</h2>
+            <h2 className="text-lg font-semibold text-ink">
+              Poems on Ek Khwaab Featuring "{word.roman}"
+            </h2>
             <Link to="/feed" className="text-xs font-semibold text-royal hover:underline">
               Explore All →
             </Link>
@@ -230,12 +243,17 @@ function DictionaryWordPage() {
                   key={p.id}
                   to="/poetry/$slug"
                   params={{ slug: poemSlug }}
-                  className={cn(card, "p-5 transition hover:shadow-float flex flex-col justify-between")}
+                  className={cn(
+                    card,
+                    "p-5 transition hover:shadow-float flex flex-col justify-between",
+                  )}
                 >
                   <div>
                     <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
                       <span className="font-semibold text-ink">@{p.takhallus}</span>
-                      <span className="rounded-full bg-wash px-2 py-0.5 text-royal text-[11px]">{p.format}</span>
+                      <span className="rounded-full bg-wash px-2 py-0.5 text-royal text-[11px]">
+                        {p.format}
+                      </span>
                     </div>
                     <p className="font-serif text-sm italic text-ink line-clamp-3">
                       "{p.hinglish[0]}"
@@ -281,4 +299,3 @@ function DictionaryWordPage() {
     </div>
   );
 }
-

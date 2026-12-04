@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev --port 3000 --host 0.0.0.0",
-    "build": "NODE_ENV=production node scripts/generate-sitemap.ts && NODE_ENV=production vite build && NODE_ENV=production node scripts/prerender-seo.mjs && node scripts/check-bundle-budget.mjs",
+    "build": "node scripts/generate-sitemap.ts && vite build && node scripts/prerender-seo.mjs && node scripts/check-bundle-budget.mjs",
     "build:dev": "vite build --mode development",
     "preview": "vite preview --port 3000 --host 0.0.0.0",
     "typecheck": "tsc --noEmit",

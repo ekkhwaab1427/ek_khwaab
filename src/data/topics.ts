@@ -128,7 +128,9 @@ export const TOPICS: Record<string, TopicConfig> = {
       p.mood.includes("Heartbreak") ||
       (p.tags || []).some((t) => {
         const l = t.toLowerCase();
-        return l.includes("dard") || l.includes("hijr") || l.includes("firaaq") || l.includes("tanhai");
+        return (
+          l.includes("dard") || l.includes("hijr") || l.includes("firaaq") || l.includes("tanhai")
+        );
       }),
   },
 
@@ -169,7 +171,9 @@ export const TOPICS: Record<string, TopicConfig> = {
       p.mood.includes("Love") ||
       (p.tags || []).some((t) => {
         const l = t.toLowerCase();
-        return l.includes("ishq") || l.includes("love") || l.includes("qurbat") || l.includes("pyaar");
+        return (
+          l.includes("ishq") || l.includes("love") || l.includes("qurbat") || l.includes("pyaar")
+        );
       }),
   },
 
@@ -210,7 +214,9 @@ export const TOPICS: Record<string, TopicConfig> = {
       p.mood.includes("Late Night") ||
       (p.tags || []).some((t) => {
         const l = t.toLowerCase();
-        return l.includes("tanhai") || l.includes("night") || l.includes("2am") || l.includes("khamoshi");
+        return (
+          l.includes("tanhai") || l.includes("night") || l.includes("2am") || l.includes("khamoshi")
+        );
       }),
   },
 
@@ -252,7 +258,13 @@ export const TOPICS: Record<string, TopicConfig> = {
       p.style === "Classical" ||
       (p.tags || []).some((t) => {
         const l = t.toLowerCase();
-        return l.includes("dard") || l.includes("firaaq") || l.includes("ranjish") || l.includes("malal") || l.includes("baghi");
+        return (
+          l.includes("dard") ||
+          l.includes("firaaq") ||
+          l.includes("ranjish") ||
+          l.includes("malal") ||
+          l.includes("baghi")
+        );
       }),
   },
 
@@ -294,7 +306,14 @@ export const TOPICS: Record<string, TopicConfig> = {
       p.hinglish.length === 3 ||
       (p.tags || []).some((t) => {
         const l = t.toLowerCase();
-        return l.includes("chai") || l.includes("yaadein") || l.includes("station") || l.includes("shabnam") || l.includes("khamoshi") || l.includes("late night");
+        return (
+          l.includes("chai") ||
+          l.includes("yaadein") ||
+          l.includes("station") ||
+          l.includes("shabnam") ||
+          l.includes("khamoshi") ||
+          l.includes("late night")
+        );
       }),
   },
 
