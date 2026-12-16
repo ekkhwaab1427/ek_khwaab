@@ -5,6 +5,8 @@ import {
   decodeCursor,
   toPoem,
   isFeaturedPoem,
+  poemContentKey,
+  mergeSeeds,
   fetchFeedPage,
   patchFeedPoem,
   removeFeedPoem,
@@ -206,6 +208,48 @@ describe("feed-cache unit & QueryClient integration", () => {
       expect(updated?.pages[0]!.poems.map((p) => p.id)).toEqual(["new", "a", "b"]);
       expect(updated?.pages[0]!.poems.find((p) => p.id === "b")?.daad).toBe(6);
       expect(updated?.pages[1]!.poems).toEqual([]);
+    });
+  });
+
+  describe("Lucky & betiii featured collection & content deduplication", () => {
+    const CURATED_EIGHT_IDS = [
+      "p_aadat",
+      "p_intezaar",
+      "p_galti_shikayat",
+      "p_wo_sirf_mujhe",
+      "p_true_words",
+      "p_uski_nigahein",
+      "p_ruk_jaye",
+      "p_tum_aage_badh",
+    ];
+
+    it("includes all 8 curated Lucky & betiii shayaris with 4 scripts and #featured tag", () => {
+      for (const id of CURATED_EIGHT_IDS) {
+        const poem = POEMS.find((p) => p.id === id);
+        expect(poem, `Missing poem ${id} in POEMS`).toBeDefined();
+        expect(poem!.hinglish.length).toBeGreaterThan(0);
+        expect(poem!.hindi.length).toBeGreaterThan(0);
+        expect(poem!.urdu.length).toBeGreaterThan(0);
+        expect(poem!.english.length).toBeGreaterThan(0);
+        expect(isFeaturedPoem(poem!)).toBe(true);
+      }
+    });
+
+    it("deduplicates live Supabase poems against curated seeds via poemContentKey", () => {
+      const aadatSeed = POEMS.find((p) => p.id === "p_aadat")!;
+      const liveCopy: Poem = {
+        ...aadatSeed,
+        id: "550e8400-e29b-41d4-a716-446655449999",
+        hinglish: aadatSeed.hinglish.map((line) => `  ${line}  `),
+      };
+      expect(poemContentKey(liveCopy)).toBe(poemContentKey(aadatSeed));
+
+      const merged = mergeSeeds([liveCopy]);
+      const matching = merged.filter((p) => poemContentKey(p) === poemContentKey(aadatSeed));
+      expect(matching).toHaveLength(1);
+      expect(matching[0]!.id).toBe(liveCopy.id);
+      expect(merged.length).toBe(POEMS.length);
+      expect(isFeaturedPoem(merged[0]!)).toBe(true);
     });
   });
 });

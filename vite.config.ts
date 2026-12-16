@@ -35,6 +35,7 @@ export default defineConfig({
           //
           // Rolldown (Vite 8) only accepts the function form of manualChunks.
           manualChunks(id: string) {
+            if (/[\\/]src[\\/]data[\\/]poems(\.[jt]sx?)?$/.test(id)) return "data-poems";
             if (!id.includes("node_modules")) return undefined;
             if (/node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return "react";
             if (/node_modules[\\/]@tanstack[\\/](react-router|react-query)[\\/]/.test(id)) return "tanstack";

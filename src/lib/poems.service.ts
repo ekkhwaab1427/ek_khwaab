@@ -5,6 +5,7 @@ import { resolveOrProvisionPoetProfile } from "./auth.service";
 import {
   FEATURED_MARKER,
   hydrateDirectRows,
+  poemContentKey,
   toPoem,
   type DirectPoemRow,
   type FeedRow,
@@ -177,10 +178,13 @@ export async function fetchPoems(options: FetchPoemsOptions = {}): Promise<Fetch
       };
     });
 
-    // On initial page without cursor, merge with seed poems to ensure richness
+    // On initial page without cursor, merge with seed poems without duplicating
     if (!options.cursor) {
       const existingIds = new Set(dbPoems.map((p) => p.id));
-      const extraSeeds = POEMS.filter((p) => !existingIds.has(p.id));
+      const existingKeys = new Set(dbPoems.map(poemContentKey).filter(Boolean));
+      const extraSeeds = POEMS.filter(
+        (p) => !existingIds.has(p.id) && !existingKeys.has(poemContentKey(p))
+      );
       return { poems: [...dbPoems, ...extraSeeds], nextCursor, error: null };
     }
 

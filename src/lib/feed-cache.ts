@@ -132,6 +132,16 @@ export function toPoem(row: FeedRow): Poem {
   };
 }
 
+export function poemContentKey(
+  poem: Pick<Poem, "hinglish" | "hindi" | "urdu">,
+): string {
+  const sample =
+    poem.hinglish.slice(0, 2).join(" ") ||
+    poem.hindi.slice(0, 2).join(" ") ||
+    poem.urdu.slice(0, 2).join(" ");
+  return sample.toLowerCase().replace(/\s+/g, " ").trim().slice(0, 80);
+}
+
 /** Featured/admin poems first, then the natural chronological order. */
 function sortFeed(poems: Poem[]): Poem[] {
   return poems
@@ -152,10 +162,14 @@ function dedupePoems(poems: Poem[]): Poem[] {
   });
 }
 
-function mergeSeeds(poems: Poem[]): Poem[] {
+export function mergeSeeds(poems: Poem[]): Poem[] {
   const unique = dedupePoems(poems);
   const ids = new Set(unique.map((p) => p.id));
-  return sortFeed([...unique, ...POEMS.filter((p) => !ids.has(p.id))]);
+  const contentKeys = new Set(unique.map(poemContentKey).filter(Boolean));
+  const extraSeeds = POEMS.filter(
+    (p) => !ids.has(p.id) && !contentKeys.has(poemContentKey(p)),
+  );
+  return sortFeed([...unique, ...extraSeeds]);
 }
 
 /* --------------------------- direct table fallback ------------------------ */
@@ -267,7 +281,7 @@ async function fetchPinnedPoems(viewerUid?: string): Promise<Poem[]> {
         .select("*")
         .contains("seed_words", [FEATURED_MARKER])
         .order("created_at", { ascending: false })
-        .limit(5);
+        .limit(25);
       if (!viewRes.error) {
         directSource = "view";
         return hydrateDirectRows((viewRes.data ?? []) as DirectPoemRow[], viewerUid);
@@ -282,7 +296,7 @@ async function fetchPinnedPoems(viewerUid?: string): Promise<Poem[]> {
       .select("*")
       .contains("seed_words", [FEATURED_MARKER])
       .order("created_at", { ascending: false })
-      .limit(5);
+      .limit(25);
     if (tableRes.error) return [];
     return hydrateDirectRows((tableRes.data ?? []) as DirectPoemRow[], viewerUid);
   } catch {

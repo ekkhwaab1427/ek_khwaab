@@ -1,12 +1,12 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Heart, Palette, Share2, ShieldCheck, Sparkles, Languages, Image as Img, ArrowRight, ChevronLeft, ChevronRight, Bookmark, Linkedin, Mail, BookOpen } from "lucide-react";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
-import { POEMS, poetId, getPoemSlug, isLivePoemId, type Script } from "@/data/poems";
+import { POEMS, poetId, getPoemSlug, isLivePoemId, type Poem, type Script } from "@/data/poems";
 import { useStore } from "@/lib/store";
 import { togglePoemLike, togglePoemBookmark } from "@/lib/poems.service";
-import { patchFeedPoem } from "@/lib/feed-cache";
+import { isFeaturedPoem, patchFeedPoem, useFeed } from "@/lib/feed-cache";
 import { sharePoem } from "@/lib/share";
 import { useSignInPrompt } from "@/components/SignInPrompt";
 import { useDocumentSEO } from "@/hooks/useDocumentSEO";
@@ -80,17 +80,141 @@ function Home() {
   const demo = POEMS[0]!;
   const on = liked.includes(demo.id);
   const canWrite = Boolean(user && !user.guest);
+  const { data: liveFeed } = useFeed(user?.poetId ?? "anon");
+  const allPoems = liveFeed?.poems ?? POEMS;
+
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const daadOf = (poem: { id: string; daad: number }) =>
     isLivePoemId(poem.id) ? (counts[poem.id] ?? poem.daad) : poem.daad + (liked.includes(poem.id) ? 1 : 0);
 
-  // Calm, serene Featured Couplet (manual toggle only, no jittery auto-slide)
-  const tickerPoems = POEMS.slice(0, 5);
+  // Featured & new shayaris (live pinned + Lucky & betiii collection)
+  const featuredPoems = allPoems.filter(isFeaturedPoem);
+  const tickerPoems = (featuredPoems.length ? featuredPoems : POEMS).slice(0, 8);
   const [tickerIndex, setTickerIndex] = useState(0);
-  const activeTickerPoem = tickerPoems[tickerIndex]!;
+  const safeTickerIdx = tickerIndex % tickerPoems.length;
+  const activeTickerPoem = tickerPoems[safeTickerIdx]!;
+  const tickerLines = activeTickerPoem[s]?.length ? activeTickerPoem[s] : activeTickerPoem.hinglish;
+  const tickerLine0 = tickerLines[0] ?? "";
+  const tickerPreview =
+    tickerLine0.length > 0 && tickerLine0.length < 22 && tickerLines[1]
+      ? `${tickerLine0} — ${tickerLines[1]}`
+      : tickerLine0;
 
-  // Curated, not "trending": the editor's six, in a fixed order.
+  // Classic archive couplets
   const curatedPoems = POEMS.slice(0, 6);
+
+  const toggleExpand = (id: string) =>
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+
+  const renderHomePoemCard = (poem: Poem) => {
+    const isLiked = liked.includes(poem.id);
+    const isSaved = saved.includes(poem.id);
+    const lines = poem[s]?.length ? poem[s] : poem.hinglish;
+    const isLong = lines.length > 6;
+    const isExpanded = Boolean(expandedIds[poem.id]);
+    const visibleLines = isLong && !isExpanded ? lines.slice(0, 6) : lines;
+    const badgeId = !isLivePoemId(poem.id) ? poetId(poem.takhallus) : poem.shayarUid || poetId(poem.takhallus);
+
+    return (
+      <article
+        key={poem.id}
+        className={cn(card, "flex flex-col justify-between p-4 sm:p-6 md:p-8 transition hover:shadow-float")}
+      >
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <span className="text-sm font-semibold text-ink sm:text-base">@{poem.takhallus}</span>
+              <IdBadge id={badgeId} />
+              <Pill tone="blue">{poem.mood}</Pill>
+            </div>
+            <span className="rounded-full bg-wash px-2 py-0.5 font-mono text-[10px] font-medium text-wash-foreground sm:text-[11px]">
+              {poem.format}
+            </span>
+          </div>
+
+          <div className="py-5 sm:py-7">
+            <Verse lines={visibleLines} script={s} />
+            {isLong && (
+              <div className="mt-3 text-center">
+                <button
+                  type="button"
+                  onClick={() => toggleExpand(poem.id)}
+                  className="rounded-full border border-gold-line bg-cashmere px-3 py-1 text-[11px] font-semibold text-gold-ink transition hover:bg-cashmere-hover"
+                >
+                  {isExpanded ? "Show less" : `Read full shayari (${lines.length} lines)`}
+                </button>
+              </div>
+            )}
+            {poem.tags && poem.tags.length > 0 && (
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+                {poem.tags
+                  .filter((tag) => tag !== "#__ek_featured")
+                  .map((tag) => (
+                    <span
+                      key={tag}
+                      onClick={() => nav({ to: "/feed", search: { q: tag.replace(/^#/, "") } })}
+                      className="cursor-pointer rounded-full bg-wash/80 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-royal transition-all hover:bg-royal hover:text-white sm:text-xs"
+                    >
+                      {tag.startsWith("#") ? tag : `#${tag}`}
+                    </span>
+                  ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3 sm:pt-4">
+          <div className="flex items-center gap-1 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => void toggleLiked(poem.id, poem.daad)}
+              className={cn(
+                "flex items-center gap-1 rounded-full px-2.5 py-1 text-xs transition sm:px-3 sm:py-1.5 sm:text-sm",
+                isLiked ? "bg-blush font-semibold text-crimson" : "text-muted-foreground hover:bg-muted hover:text-ink"
+              )}
+            >
+              <Heart className={cn("size-3.5 sm:size-4", isLiked && "fill-current text-crimson")} />
+              <span>{daadOf(poem) > 0 ? daadOf(poem) : "Appreciate"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void toggleSaved(poem.id)}
+              className={cn(
+                "rounded-full p-1.5 transition sm:p-2",
+                isSaved ? "text-royal" : "text-muted-foreground hover:bg-muted hover:text-ink"
+              )}
+              title={isSaved ? "Saved" : "Save"}
+              aria-label="Save poem"
+            >
+              <Bookmark className={cn("size-3.5 sm:size-4", isSaved && "fill-current text-royal")} />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <Link
+              to="/poetry/$slug"
+              params={{ slug: getPoemSlug(poem) }}
+              className={cn(btnOutline, "py-1 px-2.5 text-xs sm:py-1.5 sm:px-3")}
+            >
+              <BookOpen className="size-3 sm:size-3.5" /> Read Full
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                set({ studio: { lines: lines, penName: poem.takhallus } });
+                nav({ to: "/studio" });
+              }}
+              className={cn(btnOutline, "py-1 px-2.5 text-xs sm:py-1.5 sm:px-3")}
+            >
+              <Palette className="size-3 sm:size-3.5" /> Studio
+            </button>
+          </div>
+        </div>
+      </article>
+    );
+  };
 
   const toggleLiked = async (poemId: string, baseDaad: number) => {
     if (!canWrite || !user) {
@@ -257,9 +381,13 @@ function Home() {
             </div>
           </div>
 
-          <div className="text-center font-serif text-base italic text-ink sm:text-lg md:px-6">
-            <p>"{activeTickerPoem[s][0]}"</p>
-          </div>
+          <Link
+            to="/poetry/$slug"
+            params={{ slug: getPoemSlug(activeTickerPoem) }}
+            className="text-center font-serif text-base italic text-ink transition hover:text-crimson sm:text-lg md:px-6"
+          >
+            <p>"{tickerPreview}"</p>
+          </Link>
 
           <div className="flex items-center gap-2">
             <button
@@ -271,7 +399,7 @@ function Home() {
               <ChevronLeft className="size-3.5 sm:size-4" />
             </button>
             <span className="font-mono text-[11px] text-subtle sm:text-xs">
-              {tickerIndex + 1}/{tickerPoems.length}
+              {safeTickerIdx + 1}/{tickerPoems.length}
             </span>
             <button
               type="button"
@@ -295,105 +423,49 @@ function Home() {
         </div>
       </section>
 
-      {/* Curated couplets */}
+      {/* Featured New Collection — All 8 Shayaris + Live Feed */}
       <section className="bg-secondary/60 py-8 sm:py-12 md:py-18">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 md:px-12">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <span className="flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-crimson">
-                <Sparkles className="size-3.5 sm:size-4" /> CURATED BY THE EDITOR
+                <Sparkles className="size-3.5 sm:size-4" /> FEATURED COLLECTION · LUCKY &amp; BETIII
               </span>
-              <h2 className="mt-1 text-2xl font-semibold text-ink sm:text-3xl md:text-4xl">Six couplets to begin with</h2>
+              <h2 className="mt-1 text-2xl font-semibold text-ink sm:text-3xl md:text-4xl">
+                Latest Shayaris &amp; Nazms ({featuredPoems.length})
+              </h2>
               <p className="mt-1 text-xs text-muted-foreground sm:text-sm md:text-base">
-                Chosen for the feeling, not for a counter.
+                Every verse reads in Hinglish, Devanagari Hindi, Nastaliq Urdu, and English.
               </p>
             </div>
             <Link to="/feed" className="inline-flex items-center gap-1 text-xs font-semibold text-royal hover:underline sm:text-sm">
-              View All in Feed <ArrowRight className="size-3.5 sm:size-4" />
+              Open Explore Feed <ArrowRight className="size-3.5 sm:size-4" />
             </Link>
           </div>
 
           <div className="mt-6 grid gap-4 sm:mt-8 sm:gap-6 md:grid-cols-2">
-            {curatedPoems.map((poem) => {
-              const isLiked = liked.includes(poem.id);
-              const isSaved = saved.includes(poem.id);
-              return (
-                <article
-                  key={poem.id}
-                  className={cn(card, "flex flex-col justify-between p-4 sm:p-6 md:p-8 transition hover:shadow-float")}
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 sm:gap-2">
-                        <span className="text-sm font-semibold text-ink sm:text-base">@{poem.takhallus}</span>
-                        <IdBadge id={poetId(poem.takhallus)} />
-                        <Pill tone="blue">{poem.mood}</Pill>
-                      </div>
-                      <span className="rounded-full bg-wash px-2 py-0.5 font-mono text-[10px] font-medium text-wash-foreground sm:text-[11px]">
-                        {poem.format}
-                      </span>
-                    </div>
+            {featuredPoems.map(renderHomePoemCard)}
+          </div>
 
-                    <div className="py-6 sm:py-8">
-                      <Verse lines={poem[s]} script={s} />
-                      {poem.tags && poem.tags.length > 0 && (
-                        <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
-                          {poem.tags.map((tag) => (
-                            <span
-                              key={tag}
-                              onClick={() => nav({ to: "/feed", search: { q: tag.replace(/^#/, "") } })}
-                              className="cursor-pointer rounded-full bg-wash/80 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-royal transition-all hover:bg-royal hover:text-white sm:text-xs"
-                            >
-                              {tag.startsWith("#") ? tag : `#${tag}`}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
+          {/* Classic Editor Picks below */}
+          <div className="mt-12 border-t border-hairline pt-10">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <span className="font-mono text-xs font-semibold uppercase tracking-wider text-gold-ink">
+                  CURATED ARCHIVE
+                </span>
+                <h2 className="mt-1 text-xl font-semibold text-ink sm:text-2xl">
+                  Six classic couplets to begin with
+                </h2>
+              </div>
+              <Link to="/feed" className="inline-flex items-center gap-1 text-xs font-semibold text-royal hover:underline sm:text-sm">
+                View All in Feed <ArrowRight className="size-3.5 sm:size-4" />
+              </Link>
+            </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3 sm:pt-4">
-                    <div className="flex items-center gap-1 sm:gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void toggleLiked(poem.id, poem.daad)}
-                        className={cn(
-                          "flex items-center gap-1 rounded-full px-2.5 py-1 text-xs transition sm:px-3 sm:py-1.5 sm:text-sm",
-                          isLiked ? "bg-blush font-semibold text-crimson" : "text-muted-foreground hover:bg-muted hover:text-ink"
-                        )}
-                      >
-                        <Heart className={cn("size-3.5 sm:size-4", isLiked && "fill-current text-crimson")} />
-                        <span>{daadOf(poem) > 0 ? daadOf(poem) : "Appreciate"}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => void toggleSaved(poem.id)}
-                        className={cn(
-                          "rounded-full p-1.5 transition sm:p-2",
-                          isSaved ? "text-royal" : "text-muted-foreground hover:bg-muted hover:text-ink"
-                        )}
-                        title={isSaved ? "Saved" : "Save"}
-                        aria-label="Save poem"
-                      >
-                        <Bookmark className={cn("size-3.5 sm:size-4", isSaved && "fill-current text-royal")} />
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        set({ studio: { lines: poem[s], penName: poem.takhallus } });
-                        nav({ to: "/studio" });
-                      }}
-                      className={cn(btnOutline, "py-1 px-2.5 text-xs sm:py-1.5 sm:px-3")}
-                    >
-                      <Palette className="size-3 sm:size-3.5" /> Studio
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
+            <div className="mt-5 grid gap-4 sm:mt-6 sm:gap-6 md:grid-cols-2">
+              {curatedPoems.map(renderHomePoemCard)}
+            </div>
           </div>
         </div>
       </section>
