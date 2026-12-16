@@ -1,7 +1,14 @@
 import { supabase } from "@/integrations/supabase/client";
 import { POEMS, isLivePoemId, type Poem, type Script, type TranslationStatus } from "@/data/poems";
 import { detectScript } from "./translation.service";
-import { FEATURED_MARKER, hydrateDirectRows, toPoem, type DirectPoemRow, type FeedRow } from "./feed-cache";
+import { resolveOrProvisionPoetProfile } from "./auth.service";
+import {
+  FEATURED_MARKER,
+  hydrateDirectRows,
+  toPoem,
+  type DirectPoemRow,
+  type FeedRow,
+} from "./feed-cache";
 
 export type CreatePoemPayload = {
   shayarUid: string;
@@ -42,9 +49,9 @@ export type ReportContentPayload = {
 function isMissingRelationError(message?: string | null): boolean {
   return Boolean(
     message &&
-      /PGRST20[25]|Could not find the table|Could not find the function|does not exist|schema cache/i.test(
-        message
-      )
+    /PGRST20[25]|Could not find the table|Could not find the function|does not exist|schema cache/i.test(
+      message,
+    ),
   );
 }
 
@@ -94,7 +101,8 @@ export async function fetchPoems(options: FetchPoemsOptions = {}): Promise<Fetch
     if (poemIds.length > 0) {
       const { data: commentsData } = await supabase
         .from("comments")
-        .select(`
+        .select(
+          `
           id,
           poem_id,
           shayar_uid,
@@ -103,7 +111,8 @@ export async function fetchPoems(options: FetchPoemsOptions = {}): Promise<Fetch
           public_shayars (
             takhallus
           )
-        `)
+        `,
+        )
         .in("poem_id", poemIds)
         .order("created_at", { ascending: true });
 
@@ -130,11 +139,16 @@ export async function fetchPoems(options: FetchPoemsOptions = {}): Promise<Fetch
       const urduLines = row.urdu_text ? row.urdu_text.split("\n") : hinglishLines;
       const englishLines = row.english_translation ? row.english_translation.split("\n") : [];
 
-      const rawSeedWords = row.seed_words;
+      const rawSeedWords = Array.isArray(row.seed_words) ? row.seed_words : [];
+      const markerFeatured = rawSeedWords.includes(FEATURED_MARKER);
+      const visibleSeeds = rawSeedWords.filter((w: string) => w && w !== FEATURED_MARKER);
       const seedTags: string[] =
-        rawSeedWords && Array.isArray(rawSeedWords) && rawSeedWords.length > 0
-          ? rawSeedWords.map((w: string) => (w.startsWith("#") ? w : `#${w}`))
+        visibleSeeds.length > 0
+          ? visibleSeeds.map((w: string) => (w.startsWith("#") ? w : `#${w}`))
           : [`#${(row.mood_tag || "Shayari").replace(/\s+/g, "")}`];
+      if ((row.is_featured || markerFeatured) && !seedTags.includes("#featured")) {
+        seedTags.unshift("#featured");
+      }
 
       return {
         id: row.id,
@@ -181,87 +195,19 @@ export async function fetchPoems(options: FetchPoemsOptions = {}): Promise<Fetch
   }
 }
 
-/**
- * Recover the signed-in poet's public profile when the local store is stale or
- * the auth trigger did not provision a row. Returns null when there is no
- * session; a signed-in user can always heal their own public row because the
- * INSERT policy checks auth.uid() = auth_user_id.
- */
 async function resolveMyPoetProfile(
-  payload: CreatePoemPayload
+  payload: CreatePoemPayload,
 ): Promise<{ shayarUid: string; takhallus: string } | null> {
   try {
     const { data: authData } = await supabase.auth.getUser();
     const authUser = authData?.user;
     if (!authUser) return null;
 
-    const { data: profileRows } = await supabase.rpc("get_my_shayar_profile");
-    const rpcProfile = (profileRows as { shayar_uid?: string; takhallus?: string }[] | null)?.[0];
-    if (rpcProfile?.shayar_uid && rpcProfile.takhallus) {
-      return { shayarUid: rpcProfile.shayar_uid, takhallus: rpcProfile.takhallus };
-    }
-
-    const { data: directProfile } = await supabase
-      .from("public_shayars")
-      .select("shayar_uid,takhallus")
-      .eq("auth_user_id", authUser.id)
-      .maybeSingle();
-    if (directProfile?.shayar_uid && directProfile.takhallus) {
-      return { shayarUid: directProfile.shayar_uid, takhallus: directProfile.takhallus };
-    }
-
-    const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
-    const shayarUid =
-      payload.shayarUid ||
-      (typeof meta["shayar_uid"] === "string" ? meta["shayar_uid"] : "") ||
-      `#EK-${authUser.id.slice(0, 6).toUpperCase()}`;
-    const takhallus =
-      payload.takhallus ||
-      (typeof meta["takhallus"] === "string" ? meta["takhallus"] : "") ||
-      authUser.email?.split("@")[0]?.replace(/\W/g, "_") ||
-      "Musafir";
-
-    // public_shayars.auth_user_id references private_user_vault, so the vault
-    // row must exist before the public profile can be healed. Both inserts are
-    // allowed by the owner policies and are idempotent.
-    await supabase.from("private_user_vault").upsert(
-      {
-        auth_user_id: authUser.id,
-        real_full_name:
-          (typeof meta["full_name"] === "string" && meta["full_name"]) || "Anonymous Poet",
-        email: authUser.email || `${authUser.id}@ekkhwaab.local`,
-      },
-      { onConflict: "auth_user_id" }
-    );
-
-    const { data: inserted } = await supabase
-      .from("public_shayars")
-      .insert({
-        auth_user_id: authUser.id,
-        shayar_uid: shayarUid,
-        takhallus,
-        takhallus_meaning:
-          typeof meta["takhallus_meaning"] === "string" ? meta["takhallus_meaning"] : null,
-        vibe_category: typeof meta["vibe_category"] === "string" ? meta["vibe_category"] : null,
-      })
-      .select("shayar_uid,takhallus")
-      .maybeSingle();
-
-    if (inserted?.shayar_uid && inserted.takhallus) {
-      return { shayarUid: inserted.shayar_uid, takhallus: inserted.takhallus };
-    }
-
-    // A concurrent heal may have won the race; read the row back.
-    const { data: raced } = await supabase
-      .from("public_shayars")
-      .select("shayar_uid,takhallus")
-      .eq("auth_user_id", authUser.id)
-      .maybeSingle();
-    if (raced?.shayar_uid && raced.takhallus) {
-      return { shayarUid: raced.shayar_uid, takhallus: raced.takhallus };
-    }
-
-    return { shayarUid, takhallus };
+    const resolved = await resolveOrProvisionPoetProfile(authUser, {
+      ...(payload.takhallus ? { penName: payload.takhallus } : {}),
+      ...(payload.shayarUid ? { poetId: payload.shayarUid } : {}),
+    });
+    return { shayarUid: resolved.poetId, takhallus: resolved.penName };
   } catch {
     return null;
   }
@@ -272,7 +218,7 @@ async function resolveMyPoetProfile(
  * Returns true server poem or real error (Fixes RT-03). Zero fake fallbacks.
  */
 export async function createPoem(
-  payload: CreatePoemPayload
+  payload: CreatePoemPayload,
 ): Promise<{ poem: Poem | null; error: string | null }> {
   const rawLines =
     payload.lines && payload.lines.length
@@ -283,7 +229,7 @@ export async function createPoem(
           ? payload.hindi
           : payload.urdu && payload.urdu.length
             ? payload.urdu
-            : payload.english ?? [];
+            : (payload.english ?? []);
 
   if (rawLines.length === 0) {
     return { poem: null, error: "Verse lines cannot be empty." };
@@ -301,16 +247,27 @@ export async function createPoem(
   const urduJoined = (urduLines.length ? urduLines : rawLines).join("\n").trim();
   const englishJoined = englishLines.join("\n").trim();
 
+  const normalizedSeeds = Array.from(
+    new Set(
+      [...(payload.seedWords ?? []), ...(payload.tags ?? [])]
+        .map((w) => w.trim().replace(/^#+/, ""))
+        .filter(Boolean),
+    ),
+  );
   const seedWords = payload.featured
-    ? [FEATURED_MARKER, ...(payload.seedWords ?? [])]
-    : payload.seedWords;
+    ? [FEATURED_MARKER, ...normalizedSeeds.filter((w) => w !== FEATURED_MARKER)]
+    : normalizedSeeds;
+
+  const hasCustomHindi = Boolean(payload.hindi?.length);
+  const hasCustomUrdu = Boolean(payload.urdu?.length);
+  const hasCustomEnglish = Boolean(payload.english?.length);
+  const hasCustomHinglish = Boolean(payload.hinglish?.length);
 
   const initialStatus: Partial<Record<Script, TranslationStatus>> = {
-    [sourceScript]: "completed",
-    hindi: sourceScript === "hindi" ? "completed" : "pending",
-    urdu: sourceScript === "urdu" ? "completed" : "pending",
-    english: sourceScript === "english" ? "completed" : "pending",
-    hinglish: sourceScript === "hinglish" ? "completed" : "pending",
+    hindi: sourceScript === "hindi" || hasCustomHindi ? "completed" : "pending",
+    urdu: sourceScript === "urdu" || hasCustomUrdu ? "completed" : "pending",
+    english: sourceScript === "english" || hasCustomEnglish ? "completed" : "pending",
+    hinglish: sourceScript === "hinglish" || hasCustomHinglish ? "completed" : "pending",
   };
 
   try {
@@ -341,7 +298,7 @@ export async function createPoem(
     if (
       (error || !data) &&
       /row-level security|violates foreign key|permission denied|not authorized/i.test(
-        error?.message ?? ""
+        error?.message ?? "",
       )
     ) {
       const healed = await resolveMyPoetProfile(payload);
@@ -358,12 +315,11 @@ export async function createPoem(
 
     const createdTags = Array.from(
       new Set([
-        ...(payload.tags ?? []),
         ...(seedWords ?? [])
           .filter((word) => word !== FEATURED_MARKER)
           .map((w) => (w.startsWith("#") ? w : `#${w}`)),
         ...(payload.featured ? ["#featured"] : []),
-      ])
+      ]),
     );
 
     const createdPoem: Poem = {
@@ -404,7 +360,7 @@ export async function updatePoemTranslations(
     hindi: string[];
     urdu: string[];
     english: string[];
-  }
+  },
 ): Promise<{ success: boolean; error: string | null }> {
   try {
     const { error } = await supabase
@@ -423,7 +379,10 @@ export async function updatePoemTranslations(
     }
     return { success: true, error: null };
   } catch (err: unknown) {
-    return { success: false, error: err instanceof Error ? err.message : "Failed to update translations." };
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to update translations.",
+    };
   }
 }
 
@@ -461,19 +420,21 @@ export async function fetchPoemById(id: string): Promise<Poem | null> {
  * carries the three most recent, so the drawer asks for the whole list once.
  */
 export async function fetchPoemComments(
-  poemId: string
+  poemId: string,
 ): Promise<{ comments: Poem["hashiya"]; error: string | null }> {
   if (!isLivePoemId(poemId)) return { comments: [], error: null };
   try {
     const { data, error } = await supabase
       .from("comments")
-      .select(`
+      .select(
+        `
         id,
         comment_text,
         public_shayars (
           takhallus
         )
-      `)
+      `,
+      )
       .eq("poem_id", poemId)
       .order("created_at", { ascending: true });
 
@@ -532,12 +493,43 @@ export async function fetchPoetPoemCount(takhallus: string): Promise<number | nu
   }
 }
 
+async function queryPoemsWithFallback(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  applyFilter: (query: any) => any,
+  viewerUid?: string,
+): Promise<{ poems: Poem[]; error: string | null }> {
+  const { data: rows, error: viewError } = await applyFilter(
+    supabase.from("safe_poems_feed").select("*"),
+  );
+
+  if (!viewError) {
+    return {
+      poems: ((rows ?? []) as FeedRow[]).map((row) => toPoem({ ...row, recent_comments: null })),
+      error: null,
+    };
+  }
+
+  if (!isMissingRelationError(viewError.message)) {
+    return { poems: [], error: viewError.message };
+  }
+
+  const { data: baseRows, error: baseError } = await applyFilter(
+    supabase.from("poems").select("*"),
+  );
+  if (baseError) return { poems: [], error: baseError.message };
+
+  return {
+    poems: await hydrateDirectRows((baseRows ?? []) as DirectPoemRow[], viewerUid),
+    error: null,
+  };
+}
+
 /**
  * Fetch the signed-in reader's bookmarked poems. Bookmarks are stored as
  * ids, so this joins them back to the public feed view in one extra round trip.
  */
 export async function fetchMySavedPoems(
-  shayarUid: string
+  shayarUid: string,
 ): Promise<{ poems: Poem[]; error: string | null }> {
   try {
     const { data: marks, error: markError } = await supabase
@@ -552,36 +544,32 @@ export async function fetchMySavedPoems(
       .filter((id): id is string => Boolean(id));
     if (!ids.length) return { poems: [], error: null };
 
-    const { data: rows, error: rowError } = await supabase
-      .from("safe_poems_feed")
-      .select("*")
-      .in("id", ids);
-
-    if (rowError) {
-      if (!isMissingRelationError(rowError.message)) {
-        return { poems: [], error: rowError.message };
-      }
-      const { data: baseRows, error: baseError } = await supabase
-        .from("poems")
-        .select("*")
-        .in("id", ids);
-      if (baseError) return { poems: [], error: baseError.message };
-      return {
-        poems: await hydrateDirectRows((baseRows ?? []) as DirectPoemRow[]),
-        error: null,
-      };
-    }
-
-    return {
-      poems: (rows ?? []).map((row) =>
-        toPoem({ ...(row as FeedRow), recent_comments: null })
-      ),
-      error: null,
-    };
+    return await queryPoemsWithFallback((q) => q.in("id", ids), shayarUid);
   } catch (err: unknown) {
     return {
       poems: [],
       error: err instanceof Error ? err.message : "Could not load saved poems.",
+    };
+  }
+}
+
+/**
+ * Fetch the signed-in poet's own published verses directly from Supabase so
+ * Profile -> My Verses is complete even before opening /feed.
+ */
+export async function fetchMyPoems(
+  shayarUid: string,
+): Promise<{ poems: Poem[]; error: string | null }> {
+  if (!shayarUid) return { poems: [], error: null };
+  try {
+    return await queryPoemsWithFallback(
+      (q) => q.eq("shayar_uid", shayarUid).order("created_at", { ascending: false }).limit(100),
+      shayarUid,
+    );
+  } catch (err: unknown) {
+    return {
+      poems: [],
+      error: err instanceof Error ? err.message : "Could not load your verses.",
     };
   }
 }
@@ -593,7 +581,7 @@ export async function fetchMySavedPoems(
 export async function togglePoemLike(
   poemId: string,
   shayarUid: string,
-  isCurrentlyLiked: boolean
+  isCurrentlyLiked: boolean,
 ): Promise<{ success: boolean; error: string | null }> {
   try {
     if (isCurrentlyLiked) {
@@ -624,7 +612,7 @@ export async function togglePoemLike(
 export async function togglePoemBookmark(
   poemId: string,
   shayarUid: string,
-  isCurrentlySaved: boolean
+  isCurrentlySaved: boolean,
 ): Promise<{ success: boolean; error: string | null }> {
   try {
     if (isCurrentlySaved) {
@@ -655,7 +643,7 @@ export async function togglePoemBookmark(
 export async function addPoemComment(
   poemId: string,
   shayarUid: string,
-  commentText: string
+  commentText: string,
 ): Promise<{ success: boolean; commentId?: string | undefined; error: string | null }> {
   const cleanComment = commentText.trim();
   if (!cleanComment || cleanComment.length > 600) {
@@ -689,7 +677,7 @@ export async function addPoemComment(
  */
 export async function deletePoem(
   poemId: string,
-  shayarUid: string
+  shayarUid: string,
 ): Promise<{ success: boolean; error: string | null }> {
   try {
     const { error } = await supabase
@@ -714,7 +702,7 @@ export async function deletePoem(
  */
 export async function deletePoemComment(
   commentId: string,
-  shayarUid: string
+  shayarUid: string,
 ): Promise<{ success: boolean; error: string | null }> {
   try {
     const { error } = await supabase
@@ -737,7 +725,7 @@ export async function deletePoemComment(
  * Submit a content report to public.content_reports (Fixes RL-03).
  */
 export async function reportContent(
-  payload: ReportContentPayload
+  payload: ReportContentPayload,
 ): Promise<{ success: boolean; error: string | null }> {
   const reasonClean = payload.reason.trim();
   if (reasonClean.length < 3 || reasonClean.length > 500) {
@@ -745,14 +733,12 @@ export async function reportContent(
   }
 
   try {
-    const { error } = await supabase
-      .from("content_reports")
-      .insert({
-        target_type: payload.targetType,
-        target_id: payload.targetId,
-        reason: reasonClean,
-        status: "pending",
-      });
+    const { error } = await supabase.from("content_reports").insert({
+      target_type: payload.targetType,
+      target_id: payload.targetId,
+      reason: reasonClean,
+      status: "pending",
+    });
 
     if (error) {
       return { success: false, error: error.message };

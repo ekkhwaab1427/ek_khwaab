@@ -471,14 +471,23 @@ export function patchFeedPoem(qc: QueryClient, id: string, patch: Partial<Poem>)
     ...p,
     poems: p.poems.map((poem) => (poem.id === id ? { ...poem, ...patch } : poem)),
   }));
+  qc.setQueriesData<Poem[]>({ queryKey: ["my-poems"] }, (old) =>
+    old ? old.map((poem) => (poem.id === id ? { ...poem, ...patch } : poem)) : old,
+  );
 }
 
 export function removeFeedPoem(qc: QueryClient, id: string) {
   mapPages(qc, (p) => ({ ...p, poems: p.poems.filter((poem) => poem.id !== id) }));
+  qc.setQueriesData<Poem[]>({ queryKey: ["my-poems"] }, (old) =>
+    old ? old.filter((poem) => poem.id !== id) : old,
+  );
 }
 
 export function prependFeedPoem(qc: QueryClient, poem: Poem) {
   mapPages(qc, (p, i) =>
     i === 0 ? { ...p, poems: sortFeed([poem, ...p.poems.filter((x) => x.id !== poem.id)]) } : p,
+  );
+  qc.setQueriesData<Poem[]>({ queryKey: ["my-poems"] }, (old) =>
+    old ? [poem, ...old.filter((x) => x.id !== poem.id)] : old,
   );
 }

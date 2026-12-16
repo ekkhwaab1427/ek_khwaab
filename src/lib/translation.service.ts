@@ -10,24 +10,147 @@ import { sanitizePromptInput } from "./groq.service";
 // =====================================================================
 
 const HINGLISH_TOKENS = new Set([
-  "dil", "ishq", "meri", "mera", "mere", "tera", "tere", "teri", "hum", "humein",
-  "aap", "tum", "tumhe", "tumhara", "kuch", "kuchh", "nahi", "nhi", "hona", "hai",
-  "hain", "tha", "thi", "baat", "baatein", "raat", "khwaab", "mohabbat",
-  "dard", "yaad", "yaadein", "dosti", "zindagi", "jaana", "chaha", "kare", "kar",
-  "kya", "kyun", "ab", "jab", "tab", "har", "ek", "aur", "par", "se", "pe", "ko",
-  "ka", "ki", "ke", "ye", "yeh", "wo", "woh", "apna", "apni", "apne", "aankhon",
-  "nazar", "ashq", "lamha", "intezaar", "rooh", "tamanna", "khamoshi", "sataya",
-  "patthar", "chhod", "gaye", "kisi", "dukhta", "hadd", "hadd-e-nazar",
-  "shayar", "shayari", "sher", "ghazal", "nazm", "guzarti", "thartharata", "hoon",
-  "si", "pul", "rail", "deewangi", "junoon", "manzil", "fasle", "faasle", "sanam",
+  "dil",
+  "ishq",
+  "meri",
+  "mera",
+  "mere",
+  "tera",
+  "tere",
+  "teri",
+  "hum",
+  "humein",
+  "aap",
+  "tum",
+  "tumhe",
+  "tumhara",
+  "kuch",
+  "kuchh",
+  "nahi",
+  "nhi",
+  "hona",
+  "hai",
+  "hain",
+  "tha",
+  "thi",
+  "baat",
+  "baatein",
+  "raat",
+  "khwaab",
+  "mohabbat",
+  "dard",
+  "yaad",
+  "yaadein",
+  "dosti",
+  "zindagi",
+  "jaana",
+  "chaha",
+  "kare",
+  "kar",
+  "kya",
+  "kyun",
+  "ab",
+  "jab",
+  "tab",
+  "har",
+  "ek",
+  "aur",
+  "par",
+  "se",
+  "pe",
+  "ko",
+  "ka",
+  "ki",
+  "ke",
+  "ye",
+  "yeh",
+  "wo",
+  "woh",
+  "apna",
+  "apni",
+  "apne",
+  "aankhon",
+  "nazar",
+  "ashq",
+  "lamha",
+  "intezaar",
+  "rooh",
+  "tamanna",
+  "khamoshi",
+  "sataya",
+  "patthar",
+  "chhod",
+  "gaye",
+  "kisi",
+  "dukhta",
+  "hadd",
+  "hadd-e-nazar",
+  "shayar",
+  "shayari",
+  "sher",
+  "ghazal",
+  "nazm",
+  "guzarti",
+  "thartharata",
+  "hoon",
+  "si",
+  "pul",
+  "rail",
+  "deewangi",
+  "junoon",
+  "manzil",
+  "fasle",
+  "faasle",
+  "sanam",
 ]);
 
 const ENGLISH_TOKENS = new Set([
-  "the", "and", "is", "in", "it", "you", "that", "was", "for", "on", "are",
-  "with", "as", "at", "be", "this", "have", "from", "my", "your", "heart",
-  "night", "eyes", "love", "silent", "whisper", "shadow", "moon", "soul",
-  "cannot", "deny", "secrets", "watches", "across", "quiet", "fall", "rain",
-  "light", "dark", "dreams", "words", "where", "what", "when", "why", "how",
+  "the",
+  "and",
+  "is",
+  "in",
+  "it",
+  "you",
+  "that",
+  "was",
+  "for",
+  "on",
+  "are",
+  "with",
+  "as",
+  "at",
+  "be",
+  "this",
+  "have",
+  "from",
+  "my",
+  "your",
+  "heart",
+  "night",
+  "eyes",
+  "love",
+  "silent",
+  "whisper",
+  "shadow",
+  "moon",
+  "soul",
+  "cannot",
+  "deny",
+  "secrets",
+  "watches",
+  "across",
+  "quiet",
+  "fall",
+  "rain",
+  "light",
+  "dark",
+  "dreams",
+  "words",
+  "where",
+  "what",
+  "when",
+  "why",
+  "how",
 ]);
 
 /**
@@ -79,9 +202,12 @@ export function detectScript(text: string): Script {
 // 2. TRANSLATION VALIDATION SCHEMAS WITH BOUNDARIES (AS-05)
 // =====================================================================
 
+export const MAX_TRANSLATION_LINES = 80;
+const TRANSLATION_CHUNK_SIZE = 8;
+
 export const TranslationInputSchema = z.object({
   poemId: z.string().min(1).max(64),
-  sourceLines: z.array(z.string().trim().min(1).max(300)).min(1).max(24),
+  sourceLines: z.array(z.string().trim().min(1).max(300)).min(1).max(MAX_TRANSLATION_LINES),
   sourceScript: z.enum(["hinglish", "hindi", "urdu", "english"]).optional(),
 });
 export type TranslationInput = z.infer<typeof TranslationInputSchema>;
@@ -131,12 +257,15 @@ Schema:
 
 export function composeFallbackTranslation(
   lines: string[],
-  sourceScript: Script
+  sourceScript: Script,
 ): TranslationResult {
   const hinglish = sourceScript === "hinglish" ? lines : lines.map((l) => l);
   const hindi = sourceScript === "hindi" ? lines : lines.map((l) => l);
   const urdu = sourceScript === "urdu" ? lines : lines.map((l) => l);
-  const english = sourceScript === "english" ? lines : lines.map((l) => `A poetic verse of longing and emotion — ${l}`);
+  const english =
+    sourceScript === "english"
+      ? lines
+      : lines.map((l) => `A poetic verse of longing and emotion — ${l}`);
 
   return {
     sourceLanguage: sourceScript,
@@ -151,52 +280,39 @@ export function composeFallbackTranslation(
 // 5. SERVER FUNCTION: TRANSLATE SHAYARI (12s Timeout & Rate Limited)
 // =====================================================================
 
-export const translateShayariServerFn = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => TranslationInputSchema.parse(d))
-  .handler(async ({ data }): Promise<{ success: boolean; data: TranslationResult; error?: string }> => {
-    // Sliding window rate limit per poem translation
-    const rateLimit = checkRateLimit(`translate_${data.poemId}`, 15, 10 * 60 * 1000);
-    if (!rateLimit.allowed) {
-      const fallback = composeFallbackTranslation(data.sourceLines, data.sourceScript || "hinglish");
-      return { success: false, data: fallback, error: "Translation rate limit exceeded. Please try again shortly." };
-    }
-
-    const sourceScript = data.sourceScript || detectScript(data.sourceLines.join("\n"));
-    const apiKey = process.env["GROQ_API_KEY"];
-    const model = process.env["GROQ_MODEL"] || "openai/gpt-oss-120b";
-
-    if (!apiKey) {
-      console.warn("[TranslationService] GROQ_API_KEY not configured. Using offline literary fallback.");
-      const fallback = composeFallbackTranslation(data.sourceLines, sourceScript);
-      return { success: true, data: fallback };
-    }
-
-    const sanitizedLines = data.sourceLines.map(sanitizePromptInput);
-    const userPrompt = `Translate this shayari from ${sourceScript.toUpperCase()} into all four scripts.
+async function translateLineBatchWithGroq(
+  lines: string[],
+  sourceScript: Script,
+  apiKey: string,
+  model: string,
+): Promise<TranslationResult> {
+  const sanitizedLines = lines.map(sanitizePromptInput);
+  const userPrompt = `Translate this shayari from ${sourceScript.toUpperCase()} into all four scripts.
 Source Poem (${sourceScript}):
 <user_supplied_data>
 ${sanitizedLines.map((l, i) => `${i + 1}. ${l}`).join("\n")}
 </user_supplied_data>
 
-Preserve the exact ${data.sourceLines.length} lines in all 4 outputs.
+Preserve the exact ${lines.length} lines in all 4 outputs.
 Return strictly valid JSON.`;
 
-    // 12,000ms deadline timeout via AbortController (Fixes RL-05)
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 12000);
+  const maxTokens = Math.min(4096, Math.max(2400, lines.length * 450));
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 18000);
 
-    try {
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+  try {
+    const requestModel = (targetModel: string) =>
+      fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model,
+          model: targetModel,
           response_format: { type: "json_object" },
-          temperature: 0.25, // Lower temperature for faithful literary translation
-          max_tokens: 1500,
+          temperature: 0.25,
+          max_tokens: maxTokens,
           messages: [
             { role: "system", content: TRANSLATION_SYSTEM_PROMPT },
             { role: "user", content: userPrompt },
@@ -205,78 +321,116 @@ Return strictly valid JSON.`;
         signal: controller.signal,
       });
 
-      let responseData: { choices?: Array<{ message?: { content?: string } }> } | null = null;
+    const res = await requestModel(model);
+    let responseData: { choices?: Array<{ message?: { content?: string } }> } | null = null;
 
-      if (!res.ok) {
-        // Fallback to smaller model on rate limit with capped 1 retry
-        if (res.status === 429) {
-          await new Promise((r) => setTimeout(r, 600));
-          const retryRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${apiKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model: "openai/gpt-oss-20b",
-              response_format: { type: "json_object" },
-              temperature: 0.25,
-              max_tokens: 1200,
-              messages: [
-                { role: "system", content: TRANSLATION_SYSTEM_PROMPT },
-                { role: "user", content: userPrompt },
-              ],
-            }),
-            signal: controller.signal,
-          });
-          if (retryRes.ok) {
-            responseData = await retryRes.json();
-          } else {
-            throw new Error(`Groq retry failed with status ${retryRes.status}`);
-          }
-        } else {
-          const errText = await res.text();
-          throw new Error(`Groq translation failed (${res.status}): ${errText}`);
+    if (!res.ok) {
+      if (res.status === 429) {
+        await new Promise((r) => setTimeout(r, 600));
+        const retryRes = await requestModel("openai/gpt-oss-20b");
+        if (!retryRes.ok) {
+          throw new Error(`Groq retry failed with status ${retryRes.status}`);
         }
+        responseData = await retryRes.json();
       } else {
-        responseData = await res.json();
+        const errText = await res.text();
+        throw new Error(`Groq translation failed (${res.status}): ${errText}`);
+      }
+    } else {
+      responseData = await res.json();
+    }
+
+    const raw = responseData?.choices?.[0]?.message?.content;
+    if (!raw) throw new Error("Empty translation response from Groq.");
+
+    const parsed = JSON.parse(raw);
+    const toLines = (val: unknown): string[] => {
+      if (Array.isArray(val)) return val.map((x) => String(x).trim()).filter(Boolean);
+      if (typeof val === "string")
+        return val
+          .split("\n")
+          .map((x) => x.trim())
+          .filter(Boolean);
+      return [];
+    };
+
+    const hinglish = sourceScript === "hinglish" ? lines : toLines(parsed.hinglish);
+    const hindi = sourceScript === "hindi" ? lines : toLines(parsed.hindi);
+    const urdu = sourceScript === "urdu" ? lines : toLines(parsed.urdu);
+    const english = sourceScript === "english" ? lines : toLines(parsed.english);
+
+    return {
+      sourceLanguage: sourceScript,
+      hinglish: hinglish.length ? hinglish : lines,
+      hindi: hindi.length ? hindi : lines,
+      urdu: urdu.length ? urdu : lines,
+      english: english.length ? english : [lines.join(" ")],
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+export const translateShayariServerFn = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => TranslationInputSchema.parse(d))
+  .handler(
+    async ({ data }): Promise<{ success: boolean; data: TranslationResult; error?: string }> => {
+      const rateLimit = checkRateLimit(`translate_${data.poemId}`, 15, 10 * 60 * 1000);
+      if (!rateLimit.allowed) {
+        const fallback = composeFallbackTranslation(
+          data.sourceLines,
+          data.sourceScript || "hinglish",
+        );
+        return {
+          success: false,
+          data: fallback,
+          error: "Translation rate limit exceeded. Please try again shortly.",
+        };
       }
 
-      const raw = responseData?.choices?.[0]?.message?.content;
-      if (!raw) throw new Error("Empty translation response from Groq.");
+      const sourceScript = data.sourceScript || detectScript(data.sourceLines.join("\n"));
+      const apiKey = process.env["GROQ_API_KEY"];
+      const model = process.env["GROQ_MODEL"] || "openai/gpt-oss-120b";
 
-      const parsed = JSON.parse(raw);
+      if (!apiKey) {
+        console.warn(
+          "[TranslationService] GROQ_API_KEY not configured. Using offline literary fallback.",
+        );
+        const fallback = composeFallbackTranslation(data.sourceLines, sourceScript);
+        return { success: true, data: fallback };
+      }
 
-      // Clean and validate arrays
-      const toLines = (val: unknown): string[] => {
-        if (Array.isArray(val)) return val.map((x) => String(x).trim()).filter(Boolean);
-        if (typeof val === "string") return val.split("\n").map((x) => x.trim()).filter(Boolean);
-        return [];
-      };
+      try {
+        const chunks: string[][] = [];
+        for (let i = 0; i < data.sourceLines.length; i += TRANSLATION_CHUNK_SIZE) {
+          chunks.push(data.sourceLines.slice(i, i + TRANSLATION_CHUNK_SIZE));
+        }
 
-      const hinglish = sourceScript === "hinglish" ? data.sourceLines : toLines(parsed.hinglish);
-      const hindi = sourceScript === "hindi" ? data.sourceLines : toLines(parsed.hindi);
-      const urdu = sourceScript === "urdu" ? data.sourceLines : toLines(parsed.urdu);
-      const english = sourceScript === "english" ? data.sourceLines : toLines(parsed.english);
+        const aggregated: TranslationResult = {
+          sourceLanguage: sourceScript,
+          hinglish: [],
+          hindi: [],
+          urdu: [],
+          english: [],
+        };
 
-      const result: TranslationResult = {
-        sourceLanguage: sourceScript,
-        hinglish: hinglish.length ? hinglish : data.sourceLines,
-        hindi: hindi.length ? hindi : data.sourceLines,
-        urdu: urdu.length ? urdu : data.sourceLines,
-        english: english.length ? english : [data.sourceLines.join(" ")],
-      };
+        for (const chunk of chunks) {
+          const part = await translateLineBatchWithGroq(chunk, sourceScript, apiKey, model);
+          aggregated.hinglish.push(...part.hinglish);
+          aggregated.hindi.push(...part.hindi);
+          aggregated.urdu.push(...part.urdu);
+          aggregated.english.push(...part.english);
+        }
 
-      return { success: true, data: result };
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.warn("[TranslationService] Groq translation error, using fallback:", msg);
-      const fallback = composeFallbackTranslation(data.sourceLines, sourceScript);
-      return { success: true, data: fallback, error: msg };
-    } finally {
-      clearTimeout(timeoutId);
-    }
-  });
+        return { success: true, data: aggregated };
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn("[TranslationService] Groq translation error, using fallback:", msg);
+        const fallback = composeFallbackTranslation(data.sourceLines, sourceScript);
+        return { success: true, data: fallback, error: msg };
+      }
+    },
+  );
 
 // =====================================================================
 // 6. ASYNCHRONOUS AUTO-TRANSLATION PIPELINE
@@ -293,7 +447,7 @@ export async function triggerAutoTranslation(
   poemId: string,
   sourceLines: string[],
   sourceScript: Script,
-  onUpdate?: (updates: Partial<Poem>) => void
+  onUpdate?: (updates: Partial<Poem>) => void,
 ): Promise<void> {
   const jobKey = `${poemId}_${sourceLines.join("|")}`;
   if (inFlightJobs.has(jobKey)) {
@@ -304,6 +458,7 @@ export async function triggerAutoTranslation(
   try {
     let res: { success?: boolean; data?: TranslationResult; error?: string } | null = null;
 
+    const safeLines = sourceLines.slice(0, MAX_TRANSLATION_LINES);
     const apiBase =
       (typeof import.meta !== "undefined" && import.meta.env?.["VITE_API_BASE_URL"]) ||
       (typeof process !== "undefined" && process.env?.["VITE_API_BASE_URL"]);
@@ -314,25 +469,52 @@ export async function triggerAutoTranslation(
         // Translation is a background job, so a Turnstile timeout must not
         // hold the poem hostage. A null token is simply omitted.
         const { getTurnstileToken } = await import("./turnstile");
-        const turnstileToken = await getTurnstileToken("translate");
-        const apiRes = await fetch(`${cleanBase}/api/ai/translate`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(turnstileToken ? { "CF-Turnstile-Response": turnstileToken } : {}),
-          },
-          body: JSON.stringify({
-            poemId,
-            sourceLines,
-            sourceScript,
-          }),
-        });
-        if (apiRes.ok) {
-          res = await apiRes.json();
+        const aggregated: TranslationResult = {
+          sourceLanguage: sourceScript,
+          hinglish: [],
+          hindi: [],
+          urdu: [],
+          english: [],
+        };
+        let allOk = true;
+        for (let i = 0; i < safeLines.length; i += TRANSLATION_CHUNK_SIZE) {
+          const slice = safeLines.slice(i, i + TRANSLATION_CHUNK_SIZE);
+          const turnstileToken = await getTurnstileToken("translate");
+          const apiRes = await fetch(`${cleanBase}/api/ai/translate`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(turnstileToken ? { "CF-Turnstile-Response": turnstileToken } : {}),
+            },
+            body: JSON.stringify({
+              poemId: `${poemId}_${i}`,
+              sourceLines: slice,
+              sourceScript,
+            }),
+          });
+          if (!apiRes.ok) {
+            allOk = false;
+            break;
+          }
+          const part = (await apiRes.json()) as { data?: TranslationResult };
+          if (!part?.data) {
+            allOk = false;
+            break;
+          }
+          aggregated.hinglish.push(...part.data.hinglish);
+          aggregated.hindi.push(...part.data.hindi);
+          aggregated.urdu.push(...part.data.urdu);
+          aggregated.english.push(...part.data.english);
+        }
+        if (allOk && aggregated.hinglish.length) {
+          res = { success: true, data: aggregated };
         }
       } catch (apiErr: unknown) {
         const msg = apiErr instanceof Error ? apiErr.message : String(apiErr);
-        console.warn("[TranslationService] Render API translation failed, attempting serverFn:", msg);
+        console.warn(
+          "[TranslationService] Render API translation failed, attempting serverFn:",
+          msg,
+        );
       }
     }
 
@@ -340,7 +522,7 @@ export async function triggerAutoTranslation(
       res = await translateShayariServerFn({
         data: {
           poemId,
-          sourceLines,
+          sourceLines: safeLines,
           sourceScript,
         },
       });

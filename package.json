@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "seo:ping": "node scripts/ping-indexnow.mjs",
     "seo:generate": "node scripts/generate-sitemap.ts",
+    "admin:publish-batch": "node scripts/publish-batch.mjs",
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",

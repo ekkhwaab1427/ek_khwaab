@@ -2,9 +2,26 @@ import { createFileRoute, Link, useNavigate, notFound } from "@tanstack/react-ro
 import { safeJsonLd } from "@/lib/security";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Heart, Share2, Palette, BookOpen, ArrowLeft, ArrowRight, Copy, MessageCircle } from "lucide-react";
+import {
+  Heart,
+  Share2,
+  Palette,
+  BookOpen,
+  ArrowLeft,
+  ArrowRight,
+  Copy,
+  MessageCircle,
+} from "lucide-react";
 import { toast } from "sonner";
-import { POEMS, poetId, findPoemBySlugOrId, getPoemSlug, isLivePoemId, type Poem, type Script } from "@/data/poems";
+import {
+  POEMS,
+  poetId,
+  findPoemBySlugOrId,
+  getPoemSlug,
+  isLivePoemId,
+  type Poem,
+  type Script,
+} from "@/data/poems";
 import { getWordSlug } from "@/data/lughat";
 import { useStore } from "@/lib/store";
 import {
@@ -19,7 +36,16 @@ import { detectLughat } from "@/lib/lughat-detect";
 import { useSignInPrompt } from "@/components/SignInPrompt";
 import { CommentDrawer } from "@/components/CommentDrawer";
 import { VerseScaleControl } from "@/components/VerseScaleControl";
-import { IdBadge, RankBadge, ScriptSwitch, Verse, btnOutline, btnPrimary, btnRoyal, card } from "@/components/kit";
+import {
+  IdBadge,
+  RankBadge,
+  ScriptSwitch,
+  Verse,
+  btnOutline,
+  btnPrimary,
+  btnRoyal,
+  card,
+} from "@/components/kit";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/poetry/$slug")({
@@ -48,7 +74,10 @@ export const Route = createFileRoute("/poetry/$slug")({
       meta: [
         { title },
         { name: "description", content: description },
-        { name: "keywords", content: `${poem.takhallus}, ${poem.mood}, ${poem.format}, hindi shayari, urdu poetry, hinglish poetry, ${poem.tags?.join(", ") || ""}` },
+        {
+          name: "keywords",
+          content: `${poem.takhallus}, ${poem.mood}, ${poem.format}, hindi shayari, urdu poetry, hinglish poetry, ${poem.tags?.join(", ") || ""}`,
+        },
         { property: "og:title", content: title },
         { property: "og:description", content: description },
         { property: "og:url", content: canonical },
@@ -56,9 +85,7 @@ export const Route = createFileRoute("/poetry/$slug")({
         { name: "twitter:title", content: title },
         { name: "twitter:description", content: description },
       ],
-      links: [
-        { rel: "canonical", href: canonical },
-      ],
+      links: [{ rel: "canonical", href: canonical }],
     };
   },
   component: PoemDetailPage,
@@ -76,13 +103,14 @@ function PoemDetailPage() {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentsLoaded, setCommentsLoaded] = useState(false);
   const [authorCount, setAuthorCount] = useState(
-    () => POEMS.filter((p) => p.takhallus === poem.takhallus).length
+    () => POEMS.filter((p) => p.takhallus === poem.takhallus).length,
   );
   const isCurated = !isLivePoemId(poem.id);
   const isOwnPoem = Boolean(user && !user.guest && user.penName === poem.takhallus);
   const displayCount = isOwnPoem ? Math.max(1, myPoemCount) : authorCount;
+  const displayPoetId = !isCurated && poem.shayarUid ? poem.shayarUid : poetId(poem.takhallus);
   const [daadCount, setDaadCount] = useState(
-    poem.daad + (isCurated && liked.includes(poem.id) ? 1 : 0)
+    poem.daad + (isCurated && liked.includes(poem.id) ? 1 : 0),
   );
 
   const isLiked = liked.includes(poem.id);
@@ -135,7 +163,9 @@ function PoemDetailPage() {
     const next = Math.max(0, daadCount + (isLiked ? -1 : 1));
     setDaadCount(next);
     set((s) => ({
-      liked: s.liked.includes(poem.id) ? s.liked.filter((x) => x !== poem.id) : [...s.liked, poem.id],
+      liked: s.liked.includes(poem.id)
+        ? s.liked.filter((x) => x !== poem.id)
+        : [...s.liked, poem.id],
     }));
     patchFeedPoem(qc, poem.id, { daad: next });
 
@@ -167,10 +197,7 @@ function PoemDetailPage() {
   };
 
   // Find vocabulary from LUGHAT present in this poem, as whole words.
-  const detectedVocab = detectLughat(
-    [...poem.hinglish, ...poem.hindi, ...poem.urdu],
-    5
-  );
+  const detectedVocab = detectLughat([...poem.hinglish, ...poem.hindi, ...poem.urdu], 5);
 
   // Related poems with matching mood
   const relatedPoems = POEMS.filter((p) => p.id !== poem.id && p.mood === poem.mood).slice(0, 3);
@@ -180,36 +207,40 @@ function PoemDetailPage() {
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "CreativeWork",
-    "name": poem.hinglish[0],
-    "headline": poem.hinglish[0],
-    "author": {
+    name: poem.hinglish[0],
+    headline: poem.hinglish[0],
+    author: {
       "@type": "Person",
-      "name": poem.takhallus,
-      "identifier": poetId(poem.takhallus),
+      name: poem.takhallus,
+      identifier: displayPoetId,
     },
-    "inLanguage": ["hi", "ur", "en"],
-    "genre": poem.format,
-    "keywords": [poem.mood, poem.format, ...(poem.tags || [])].join(", "),
-    "text": poem.hinglish.join("\n"),
-    "publisher": {
+    inLanguage: ["hi", "ur", "en"],
+    genre: poem.format,
+    keywords: [poem.mood, poem.format, ...(poem.tags || [])].join(", "),
+    text: poem.hinglish.join("\n"),
+    publisher: {
       "@type": "Organization",
-      "name": "Ek Khwaab",
-      "url": "https://ekkhwaab.in",
+      name: "Ek Khwaab",
+      url: "https://ekkhwaab.in",
     },
   };
 
   return (
     <div className="mx-auto max-w-4xl px-3.5 py-6 sm:px-6 md:px-10 md:py-12">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
-      />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
 
       {/* Breadcrumb Navigation */}
-      <nav aria-label="Breadcrumb" className="mb-6 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <Link to="/" className="hover:text-ink">Home</Link>
+      <nav
+        aria-label="Breadcrumb"
+        className="mb-6 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+      >
+        <Link to="/" className="hover:text-ink">
+          Home
+        </Link>
         <span>/</span>
-        <Link to="/feed" className="hover:text-ink">Explore Feed</Link>
+        <Link to="/feed" className="hover:text-ink">
+          Explore Feed
+        </Link>
         <span>/</span>
         <span className="font-serif italic text-ink truncate max-w-xs">{poem.hinglish[0]}</span>
       </nav>
@@ -217,15 +248,21 @@ function PoemDetailPage() {
       {/* Main Poem Article */}
       <article className={cn(card, "p-6 sm:p-10 md:p-12 relative overflow-hidden")}>
         {/* Paper tone indicator line */}
-        <div className={cn(
-          "absolute top-0 inset-x-0 h-1.5",
-          poem.paper === "surkh" ? "bg-crimson" : poem.paper === "neeli" ? "bg-royal" : "bg-hairline"
-        )} />
+        <div
+          className={cn(
+            "absolute top-0 inset-x-0 h-1.5",
+            poem.paper === "surkh"
+              ? "bg-crimson"
+              : poem.paper === "neeli"
+                ? "bg-royal"
+                : "bg-hairline",
+          )}
+        />
 
         {/* Card Header & Metadata */}
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
           <div className="flex flex-wrap items-center gap-2">
-            <IdBadge id={poetId(poem.takhallus)} />
+            <IdBadge id={displayPoetId} />
             <span className="font-semibold text-sm text-ink">@{poem.takhallus}</span>
             <RankBadge count={displayCount} />
             <span className="rounded-full bg-wash px-2.5 py-0.5 text-xs font-medium text-royal">
@@ -248,7 +285,9 @@ function PoemDetailPage() {
 
         {/* Primary Semantic H1 & Verse Display */}
         <div className="py-10 text-center">
-          <h1 className="sr-only">{poem.hinglish[0]} — {poem.mood} Shayari by {poem.takhallus}</h1>
+          <h1 className="sr-only">
+            {poem.hinglish[0]} — {poem.mood} Shayari by {poem.takhallus}
+          </h1>
           <Verse lines={poem[script] || poem.hinglish} script={script} ornament />
         </div>
 
@@ -257,10 +296,14 @@ function PoemDetailPage() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => void toggleDaad()}
-              aria-label={daadCount > 0 ? `Appreciate, ${daadCount} appreciations` : "Appreciate this verse"}
+              aria-label={
+                daadCount > 0 ? `Appreciate, ${daadCount} appreciations` : "Appreciate this verse"
+              }
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-medium transition",
-                isLiked ? "border-crimson bg-blush text-crimson" : "border-hairline text-ink hover:bg-muted"
+                isLiked
+                  ? "border-crimson bg-blush text-crimson"
+                  : "border-hairline text-ink hover:bg-muted",
               )}
             >
               <Heart className={cn("size-3.5", isLiked && "fill-crimson")} />
@@ -271,7 +314,8 @@ function PoemDetailPage() {
               aria-label={comments.length > 0 ? `Comments, ${comments.length}` : "Comments"}
               className={cn(btnOutline, "px-3.5 py-2 text-xs")}
             >
-              <MessageCircle className="size-3.5" /> Comments{comments.length > 0 ? ` · ${comments.length}` : ""}
+              <MessageCircle className="size-3.5" /> Comments
+              {comments.length > 0 ? ` · ${comments.length}` : ""}
             </button>
             <button onClick={copyShayari} className={cn(btnOutline, "px-3.5 py-2 text-xs")}>
               <Copy className="size-3.5" /> Copy Shayari
@@ -290,7 +334,9 @@ function PoemDetailPage() {
       <section className="mt-8 rounded-3xl border border-hairline bg-card p-6 sm:p-8">
         <div className="flex items-center justify-between border-b border-hairline pb-4">
           <div>
-            <h2 className="text-lg font-semibold text-ink">All Scripts & Poetic Meaning (Tashreeh)</h2>
+            <h2 className="text-lg font-semibold text-ink">
+              All Scripts & Poetic Meaning (Tashreeh)
+            </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
               Read this couplet across Roman Urdu, Devanagari Hindi, Nastaliq Urdu, and English.
             </p>
@@ -311,7 +357,9 @@ function PoemDetailPage() {
                 हिंदी में शायरी (Devanagari Script)
               </span>
               <div className="mt-2 text-lg sm:text-xl deva leading-relaxed text-ink">
-                {poem.hindi.map((l, i) => <p key={i}>{l}</p>)}
+                {poem.hindi.map((l, i) => (
+                  <p key={i}>{l}</p>
+                ))}
               </div>
             </div>
 
@@ -321,7 +369,9 @@ function PoemDetailPage() {
                 اردو شاعری (Nastaliq Script)
               </span>
               <div className="mt-2 text-xl sm:text-2xl urdu leading-loose text-ink">
-                {poem.urdu.map((l, i) => <p key={i}>{l}</p>)}
+                {poem.urdu.map((l, i) => (
+                  <p key={i}>{l}</p>
+                ))}
               </div>
             </div>
 
@@ -331,7 +381,9 @@ function PoemDetailPage() {
                 Hinglish / Roman Urdu
               </span>
               <div className="mt-2 font-serif text-base sm:text-lg italic text-ink leading-relaxed">
-                {poem.hinglish.map((l, i) => <p key={i}>{l}</p>)}
+                {poem.hinglish.map((l, i) => (
+                  <p key={i}>{l}</p>
+                ))}
               </div>
             </div>
 
@@ -341,7 +393,9 @@ function PoemDetailPage() {
                 English Poetic Translation & Emotional Context
               </span>
               <div className="mt-2 font-serif text-base sm:text-lg italic text-ink/90 leading-relaxed">
-                {poem.english.map((l, i) => <p key={i}>"{l}"</p>)}
+                {poem.english.map((l, i) => (
+                  <p key={i}>"{l}"</p>
+                ))}
               </div>
             </div>
           </div>
@@ -396,10 +450,15 @@ function PoemDetailPage() {
                   key={rel.id}
                   to="/poetry/$slug"
                   params={{ slug: relSlug }}
-                  className={cn(card, "p-5 transition hover:shadow-float flex flex-col justify-between")}
+                  className={cn(
+                    card,
+                    "p-5 transition hover:shadow-float flex flex-col justify-between",
+                  )}
                 >
                   <div>
-                    <span className="text-[11px] font-mono text-muted-foreground">@{rel.takhallus}</span>
+                    <span className="text-[11px] font-mono text-muted-foreground">
+                      @{rel.takhallus}
+                    </span>
                     <p className="mt-2 font-serif text-sm italic text-ink line-clamp-3">
                       "{rel.hinglish[0]}"
                     </p>
@@ -436,4 +495,3 @@ function PoemDetailPage() {
     </div>
   );
 }
-

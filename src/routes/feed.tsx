@@ -32,7 +32,7 @@ const FEED_TOPIC_LINKS = [
 
 export const Route = createFileRoute("/feed")({
   validateSearch: (
-    s: Record<string, unknown>
+    s: Record<string, unknown>,
   ): { q?: string | undefined; mood?: string | undefined } => ({
     q: typeof s["q"] === "string" && s["q"].trim() ? s["q"] : undefined,
     mood: typeof s["mood"] === "string" && s["mood"].trim() ? s["mood"] : undefined,
@@ -45,7 +45,10 @@ export const Route = createFileRoute("/feed")({
         content:
           "Created by Dikshanti Jain. Browse trending two-line shayari, heartbreak poetry, late-night tanhai couplets, and unspoken love ghazals in Hinglish, Hindi, and Urdu.",
       },
-      { property: "og:title", content: "Explore Hindi, Urdu & Hinglish Shayari | Created by Dikshanti Jain | Ek Khwaab" },
+      {
+        property: "og:title",
+        content: "Explore Hindi, Urdu & Hinglish Shayari | Created by Dikshanti Jain | Ek Khwaab",
+      },
       {
         property: "og:description",
         content:
@@ -53,11 +56,13 @@ export const Route = createFileRoute("/feed")({
       },
       { property: "og:url", content: "https://ekkhwaab.in/feed" },
       { name: "twitter:title", content: "Explore Hindi, Urdu & Hinglish Shayari | Ek Khwaab" },
-      { name: "twitter:description", content: "Two-line shayari, heartbreak poetry, late-night tanhai, and unspoken love ghazals in three scripts." },
+      {
+        name: "twitter:description",
+        content:
+          "Two-line shayari, heartbreak poetry, late-night tanhai, and unspoken love ghazals in three scripts.",
+      },
     ],
-    links: [
-      { rel: "canonical", href: "https://ekkhwaab.in/feed" },
-    ],
+    links: [{ rel: "canonical", href: "https://ekkhwaab.in/feed" }],
   }),
   component: Feed,
 });
@@ -65,7 +70,8 @@ export const Route = createFileRoute("/feed")({
 export function Feed() {
   useDocumentSEO({
     title: "Explore Hindi, Urdu & Hinglish Shayari, Ghazals & Poems | Ek Khwaab",
-    description: "Browse trending two-line shayari, heartbreak poetry, late-night tanhai couplets, and unspoken love ghazals in Hinglish, Devanagari Hindi, and Nastaliq Urdu.",
+    description:
+      "Browse trending two-line shayari, heartbreak poetry, late-night tanhai couplets, and unspoken love ghazals in Hinglish, Devanagari Hindi, and Nastaliq Urdu.",
     canonicalPath: "/feed",
   });
   const { poems: storePoems, script, set, updatePoem, user } = useStore();
@@ -81,19 +87,22 @@ export function Feed() {
   const q = typeof routeSearch.q === "string" ? routeSearch.q : undefined;
   const moodParam = typeof routeSearch.mood === "string" ? routeSearch.mood : undefined;
   const [f, setF] = useState(() =>
-    moodParam && FILTERS.includes(moodParam) ? moodParam : "All Moods"
+    moodParam && FILTERS.includes(moodParam) ? moodParam : "All Moods",
   );
   const [search, setSearch] = useState(q ?? "");
   const [compose, setCompose] = useState(false);
   const [text, setText] = useState("");
   const [mood, setMood] = useState(MOODS[0]!);
+  const [format, setFormat] = useState<"Auto" | "Sher" | "Nazm" | "Ghazal" | "Qata">("Auto");
+  const [tagsDraft, setTagsDraft] = useState("");
+  const [isGumnaam, setIsGumnaam] = useState(false);
   const [posting, setPosting] = useState(false);
   const [showTop, setShowTop] = useState(false);
 
   // One RPC call per page, deduped and cached for 45 s. Re-entering /feed
   // inside that window costs zero network requests.
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = useFeed(
-    user?.poetId ?? "anon"
+    user?.poetId ?? "anon",
   );
 
   const poems = data?.poems ?? storePoems ?? POEMS;
@@ -170,13 +179,9 @@ export function Feed() {
         const takhallus = p.takhallus.toLowerCase();
         const moodName = p.mood.toLowerCase();
         const formatName = p.format.toLowerCase();
-        const textAll = [
-          ...p.hinglish,
-          ...p.hindi,
-          ...p.urdu,
-          ...p.english,
-          ...(p.tags || []),
-        ].join(" ").toLowerCase();
+        const textAll = [...p.hinglish, ...p.hindi, ...p.urdu, ...p.english, ...(p.tags || [])]
+          .join(" ")
+          .toLowerCase();
 
         return (
           id.includes(deferredQuery) ||
@@ -186,7 +191,7 @@ export function Feed() {
           textAll.includes(deferredQuery)
         );
       }),
-    [poems, f, deferredQuery]
+    [poems, f, deferredQuery],
   );
 
   // Infinite scroll. The visible button below stays as the accessible fallback.
@@ -199,7 +204,7 @@ export function Feed() {
         const entry = entries[0];
         if (entry?.isIntersecting && !isFetchingNextPage) fetchNextPage();
       },
-      { rootMargin: "600px 0px" }
+      { rootMargin: "600px 0px" },
     );
     io.observe(el);
     return () => io.disconnect();
@@ -210,7 +215,10 @@ export function Feed() {
       promptSignIn("write");
       return;
     }
-    const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+    const lines = text
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
     if (lines.length < 2) {
       toast.error("Please write at least two lines for your verse.");
       return;
@@ -218,13 +226,22 @@ export function Feed() {
     setPosting(true);
     try {
       const detected = detectScript(lines.join("\n"));
+      const parsedTags = tagsDraft
+        .split(/[\s,]+/)
+        .map((t) => t.trim().replace(/^#+/, ""))
+        .filter(Boolean)
+        .slice(0, 8);
+      const chosenFormat = format === "Auto" ? (lines.length === 2 ? "Sher" : "Nazm") : format;
+
       const res = await createPoem({
         shayarUid: user?.poetId || "",
         takhallus: user?.penName ?? "Guest_Reader",
         lines,
         sourceScript: detected,
         moodTag: mood,
-        formatType: lines.length === 2 ? "Sher" : "Nazm",
+        formatType: chosenFormat,
+        ...(parsedTags.length ? { tags: parsedTags } : {}),
+        isGumnaam,
       });
 
       if (res.error || !res.poem) {
@@ -248,6 +265,9 @@ export function Feed() {
         // ignore
       }
       setText("");
+      setTagsDraft("");
+      setFormat("Auto");
+      setIsGumnaam(false);
       setCompose(false);
       toast.success("Your poem is now live on the feed");
 
@@ -296,7 +316,10 @@ export function Feed() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search keywords, emotions, poet name or #EK-ID…"
-            className={cn(input, "rounded-full py-2 pl-9 pr-8 text-xs shadow-sm sm:py-2.5 sm:pl-10 sm:text-sm")}
+            className={cn(
+              input,
+              "rounded-full py-2 pl-9 pr-8 text-xs shadow-sm sm:py-2.5 sm:pl-10 sm:text-sm",
+            )}
           />
           {search && (
             <button
@@ -322,7 +345,7 @@ export function Feed() {
                   "rounded-full px-2.5 py-1.5 text-[11px] font-medium transition sm:px-3.5 sm:py-1.5 sm:text-xs",
                   f === x
                     ? "bg-ink text-primary-foreground shadow-sm"
-                    : "border border-hairline bg-card text-muted-foreground hover:border-border hover:text-ink"
+                    : "border border-hairline bg-card text-muted-foreground hover:border-border hover:text-ink",
                 )}
               >
                 {x}
@@ -331,7 +354,9 @@ export function Feed() {
           </div>
 
           <div className="flex items-center gap-1.5">
-            <span className="font-mono text-[11px] font-medium text-muted-foreground sm:text-xs">Script:</span>
+            <span className="font-mono text-[11px] font-medium text-muted-foreground sm:text-xs">
+              Script:
+            </span>
             <ScriptSwitch value={script} onChange={(s: Script) => set({ script: s })} />
             <VerseScaleControl />
           </div>
@@ -364,11 +389,20 @@ export function Feed() {
         open={compose}
         onClose={() => setCompose(false)}
         title="Compose a poem"
-        description={`Publishing anonymously as @${user?.penName ?? "you"}. Your verse is translated into Hindi, Urdu, Hinglish and English.`}
+        description={
+          isGumnaam
+            ? "Publishing anonymously as @Gumnaam_Shayar (your pen name stays hidden). Your verse is translated into Hindi, Urdu, Hinglish and English."
+            : `Publishing as @${user?.penName ?? "you"}. Your verse is translated into Hindi, Urdu, Hinglish and English.`
+        }
         maxWidth="max-w-2xl"
         footer={
           <div className="flex justify-end gap-2">
-            <button type="button" disabled={posting} onClick={() => setCompose(false)} className={btnOutline}>
+            <button
+              type="button"
+              disabled={posting}
+              onClick={() => setCompose(false)}
+              className={btnOutline}
+            >
               Cancel
             </button>
             <button type="button" disabled={posting} onClick={post} className={btnPrimary}>
@@ -385,14 +419,18 @@ export function Feed() {
       >
         <div className="flex items-center gap-2">
           <Sparkles className="size-4 text-crimson sm:size-5" />
-          <span className="text-xs text-muted-foreground">One line per row. Two lines make a sher.</span>
+          <span className="text-xs text-muted-foreground">
+            One line per row. Two lines make a sher.
+          </span>
         </div>
 
         <textarea
           value={text}
           onChange={(e) => handleTextChange(e.target.value)}
-          rows={4}
-          placeholder={"Teri yaad ki baarish mein bheegta raha dil,\nKhamoshi ne sab keh diya jo kehna tha."}
+          rows={5}
+          placeholder={
+            "Teri yaad ki baarish mein bheegta raha dil,\nKhamoshi ne sab keh diya jo kehna tha."
+          }
           className={cn(input, "mt-3 font-serif text-base leading-relaxed sm:text-lg")}
         />
 
@@ -406,11 +444,56 @@ export function Feed() {
             ))}
           </div>
         </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className={label} htmlFor="compose-format">
+              Poetic Form
+            </label>
+            <select
+              id="compose-format"
+              value={format}
+              onChange={(e) => setFormat(e.target.value as typeof format)}
+              className={input}
+            >
+              <option value="Auto">Auto-detect (Sher / Nazm)</option>
+              <option value="Sher">Sher (2-line couplet)</option>
+              <option value="Nazm">Nazm (Free / Descriptive)</option>
+              <option value="Ghazal">Ghazal</option>
+              <option value="Qata">Qata (4-line)</option>
+            </select>
+          </div>
+          <div>
+            <label className={label} htmlFor="compose-tags">
+              Hashtags (optional)
+            </label>
+            <input
+              id="compose-tags"
+              type="text"
+              value={tagsDraft}
+              onChange={(e) => setTagsDraft(e.target.value)}
+              placeholder="Ishq, Baarish, 2AM"
+              className={input}
+            />
+          </div>
+        </div>
+
+        <label className="mt-3 flex cursor-pointer items-center gap-2 rounded-xl border border-hairline bg-secondary/40 px-3 py-2.5 text-xs font-medium text-ink">
+          <input
+            type="checkbox"
+            checked={isGumnaam}
+            onChange={(e) => setIsGumnaam(e.target.checked)}
+            className="size-3.5 accent-[var(--crimson)]"
+          />
+          <span>Publish strictly masked as @Gumnaam_Shayar (hide even my pen name)</span>
+        </label>
       </Modal>
 
       {/* Results Meta Info */}
       <div className="mt-4 flex items-center justify-between text-xs text-subtle sm:mt-6">
-        <span>Showing {list.length} {list.length === 1 ? "verse" : "verses"}</span>
+        <span>
+          Showing {list.length} {list.length === 1 ? "verse" : "verses"}
+        </span>
         {search && <span>Filtered by “{search}”</span>}
       </div>
 

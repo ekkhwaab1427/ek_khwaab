@@ -323,8 +323,8 @@ async function callGroq({ apiKey, model, system, user, maxTokens, temperature, s
 /* ------------------------------- Pipeline ------------------------------- */
 export function createAiPipeline({
   groqKey,
-  modelFast = process.env.GROQ_MODEL_FAST || "llama-3.1-8b-instant",
-  modelQuality = process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
+  modelFast = process.env.GROQ_MODEL_FAST || "openai/gpt-oss-20b",
+  modelQuality = process.env.GROQ_MODEL || "openai/gpt-oss-120b",
   dailyBudget = Number(process.env.AI_DAILY_BUDGET ?? 2000),
   cache = new LruTtlCache(),
   translateCache = new LruTtlCache({ ttlMs: 30 * 24 * 60 * 60 * 1000 }),

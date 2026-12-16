@@ -277,7 +277,7 @@ const ShayarInputSchema = z.object({
 
 const TranslationInputSchema = z.object({
   poemId: z.string().min(1).max(64),
-  sourceLines: z.array(z.string().trim().min(1).max(300)).min(1).max(24),
+  sourceLines: z.array(z.string().trim().min(1).max(300)).min(1).max(80),
   sourceScript: z.enum(["hinglish", "hindi", "urdu", "english"]).optional().default("hinglish"),
 });
 
@@ -401,8 +401,8 @@ function buildTranslationUserPrompt(data) {
 // ------------------------------------------------------------------
 const ai = createAiPipeline({
   groqKey: process.env.GROQ_API_KEY,
-  modelQuality: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
-  modelFast: process.env.GROQ_MODEL_FAST || "llama-3.1-8b-instant",
+  modelQuality: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
+  modelFast: process.env.GROQ_MODEL_FAST || "openai/gpt-oss-20b",
   dailyBudget: Number(process.env.AI_DAILY_BUDGET ?? 2000),
 });
 
@@ -789,10 +789,9 @@ app.post("/api/ai/translate", translateRateLimiter, async (req, res) => {
     buildPrompt: (p) => ({
       system: TRANSLATION_SYSTEM_PROMPT,
       user: buildTranslationUserPrompt(p),
-      maxTokens: 700,
+      maxTokens: Math.min(4096, Math.max(1800, p.sourceLines.length * 400)),
       temperature: 0.25,
-      // Mechanical task: the 8B model is materially cheaper and good enough.
-      model: process.env.GROQ_MODEL_FAST || "llama-3.1-8b-instant",
+      model: process.env.GROQ_MODEL_FAST || "openai/gpt-oss-20b",
     }),
     validate: (p) => {
       const hinglish = d.sourceScript === "hinglish" ? d.sourceLines : asLines(p.hinglish);

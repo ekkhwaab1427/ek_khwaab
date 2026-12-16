@@ -1,6 +1,15 @@
-import { createContext, useContext, useEffect, useState, useCallback, useMemo, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useMemo,
+  type ReactNode,
+} from "react";
 import { POEMS, isLivePoemId, type Poem, type Script } from "@/data/poems";
 import { supabase } from "@/integrations/supabase/client";
+import { resolveOrProvisionPoetProfile, type SupabaseAuthUserLike } from "@/lib/auth.service";
 
 export type User = {
   penName: string;
@@ -18,7 +27,7 @@ export type Letter = {
   clue2: string;
   answer?: string; // Optional/redacted on client for security
   seal: "crimson" | "royal";
-  from?: string;   // Hidden in sealed state for receiver
+  from?: string; // Hidden in sealed state for receiver
   isUnlocked?: boolean;
   remainingAttempts?: number;
 };
@@ -62,7 +71,7 @@ const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** The signed-in reader's real likes, bookmarks and published count. */
 async function loadMyInteractions(
-  poetId: string
+  poetId: string,
 ): Promise<{ liked: string[]; saved: string[]; poemCount: number }> {
   try {
     const [likes, marks, mine] = await Promise.all([
@@ -103,7 +112,7 @@ async function loadMyInteractions(
  */
 function mergeInteractions(
   prev: State,
-  remote: { liked: string[]; saved: string[]; poemCount: number }
+  remote: { liked: string[]; saved: string[]; poemCount: number },
 ): Partial<State> {
   return {
     liked: Array.from(new Set([...prev.liked.filter((id) => !isLivePoemId(id)), ...remote.liked])),
@@ -132,7 +141,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             script: parsed.script || prev.script,
             liked: Array.isArray(parsed.liked) ? parsed.liked : prev.liked,
             saved: Array.isArray(parsed.saved) ? parsed.saved : prev.saved,
-            myPoemCount: Number.isFinite(parsed.myPoemCount) ? Math.max(0, parsed.myPoemCount) : prev.myPoemCount,
+            myPoemCount: Number.isFinite(parsed.myPoemCount)
+              ? Math.max(0, parsed.myPoemCount)
+              : prev.myPoemCount,
             studio: parsed.studio || null,
             // User: strictly non-PII (penName + poetId only)
             user: parsed.user?.penName
@@ -155,65 +166,56 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let mounted = true;
 
+    const syncSessionUser = async (authUser: SupabaseAuthUserLike) => {
+      const resolved = await resolveOrProvisionPoetProfile(authUser);
+      if (!mounted) return;
+
+      const email = authUser.email ?? undefined;
+      setS((prev) => {
+        if (
+          prev.user?.penName === resolved.penName &&
+          prev.user?.poetId === resolved.poetId &&
+          prev.user?.email === email &&
+          prev.user?.fullName === resolved.fullName &&
+          !prev.user?.guest
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          user: {
+            penName: resolved.penName,
+            poetId: resolved.poetId,
+            ...(email ? { email } : {}),
+            ...(resolved.fullName ? { fullName: resolved.fullName } : {}),
+          },
+        };
+      });
+
+      const remote = await loadMyInteractions(resolved.poetId);
+      if (mounted) {
+        setS((prev) => ({ ...prev, ...mergeInteractions(prev, remote) }));
+      }
+    };
+
     // Check active session on mount
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!mounted || !session?.user) return;
-      // get_my_shayar_profile() is the only supported read path: the client
-      // has no SELECT on public_shayars.auth_user_id (migration 2026111301).
-      supabase
-        .rpc("get_my_shayar_profile")
-        .then(({ data: rows }) => {
-          const profile = rows?.[0] ?? null;
-          if (!mounted) return;
-          const meta = session.user.user_metadata || {};
-          const penName = profile?.takhallus || (meta["takhallus"] as string | undefined) || session.user.email?.split("@")[0] || "Musafir";
-          const poetId = profile?.shayar_uid || (meta["shayar_uid"] as string | undefined) || `#EK-${session.user.id.slice(0, 6).toUpperCase()}`;
-
-          setS((prev) => {
-            if (prev.user?.penName === penName && prev.user?.poetId === poetId) return prev;
-            return {
-              ...prev,
-              user: { penName, poetId },
-            };
-          });
-
-          void loadMyInteractions(poetId).then((remote) => {
-            if (!mounted) return;
-            setS((prev) => ({ ...prev, ...mergeInteractions(prev, remote) }));
-          });
-        });
+      void syncSessionUser(session.user);
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
         if (!session?.user) return;
-        const { data: rows } = await supabase.rpc("get_my_shayar_profile");
-        const profile = rows?.[0] ?? null;
-
-        const meta = session.user.user_metadata || {};
-        const penName = profile?.takhallus || (meta["takhallus"] as string | undefined) || session.user.email?.split("@")[0] || "Musafir";
-        const poetId = profile?.shayar_uid || (meta["shayar_uid"] as string | undefined) || `#EK-${session.user.id.slice(0, 6).toUpperCase()}`;
-
-        if (mounted) {
-          setS((prev) => {
-            if (prev.user?.penName === penName && prev.user?.poetId === poetId) return prev;
-            return {
-              ...prev,
-              user: { penName, poetId },
-            };
-          });
-
-          const remote = await loadMyInteractions(poetId);
-          if (mounted) {
-            setS((prev) => ({ ...prev, ...mergeInteractions(prev, remote) }));
-          }
-        }
+        await syncSessionUser(session.user);
       } else if (event === "SIGNED_OUT") {
         if (mounted) {
           setS((prev) =>
             prev.user || prev.liked.length || prev.saved.length || prev.myPoemCount
               ? { ...prev, user: null, liked: [], saved: [], myPoemCount: 0 }
-              : prev
+              : prev,
           );
         }
       }
@@ -284,7 +286,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       updatePoem,
       clearLocalData,
     }),
-    [s, set, updatePoem, clearLocalData]
+    [s, set, updatePoem, clearLocalData],
   );
 
   return <C.Provider value={value}>{children}</C.Provider>;

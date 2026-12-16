@@ -42,7 +42,16 @@ import { createPoem } from "@/lib/poems.service";
 import { prependFeedPoem } from "@/lib/feed-cache";
 import { copyText } from "@/lib/share";
 import { useSignInPrompt } from "@/components/SignInPrompt";
-import { PageHead, ScriptSwitch, btnOutline, btnPrimary, btnRoyal, card, input, label } from "@/components/kit";
+import {
+  PageHead,
+  ScriptSwitch,
+  btnOutline,
+  btnPrimary,
+  btnRoyal,
+  card,
+  input,
+  label,
+} from "@/components/kit";
 import { SeoComparison } from "@/components/SeoAuthority";
 import { cn } from "@/lib/utils";
 import { highlightSeeds } from "@/lib/seeds";
@@ -63,11 +72,12 @@ export const Route = createFileRoute("/ai-poet")({
       },
       { property: "og:url", content: "https://ekkhwaab.in/ai-poet" },
       { name: "twitter:title", content: "Shayar-e-Khwaab — AI Shayari Generator" },
-      { name: "twitter:description", content: "Give 3–6 seed words, get a metered poem in three scripts." },
+      {
+        name: "twitter:description",
+        content: "Give 3–6 seed words, get a metered poem in three scripts.",
+      },
     ],
-    links: [
-      { rel: "canonical", href: "https://ekkhwaab.in/ai-poet" },
-    ],
+    links: [{ rel: "canonical", href: "https://ekkhwaab.in/ai-poet" }],
   }),
   component: AiPoet,
 });
@@ -108,7 +118,7 @@ export function AiPoet() {
   // Core Configuration
   const [poetryType, setPoetryType] = useState<PoetryType>("shayari");
   const [situation, setSituation] = useState(
-    "I see her every day in college, but cannot start a conversation. I don't want to make her uncomfortable."
+    "I see her every day in college, but cannot start a conversation. I don't want to make her uncomfortable.",
   );
 
   // Phrases & Keywords
@@ -128,11 +138,15 @@ export function AiPoet() {
   const [style, setStyle] = useState<PoeticStyle>("Modern Hinglish");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [length, setLength] = useState<"couplet" | "qata" | "short" | "full">("couplet");
-  const [vocabComplexity, setVocabComplexity] = useState<"conversational" | "classical">("conversational");
+  const [vocabComplexity, setVocabComplexity] = useState<"conversational" | "classical">(
+    "conversational",
+  );
   const [rhymePreference, setRhymePreference] = useState<"rhymed" | "free">("rhymed");
   const [radif, setRadif] = useState("");
   const [qafiya, setQafiya] = useState("");
-  const [metaphorDensity, setMetaphorDensity] = useState<"minimal" | "moderate" | "rich">("moderate");
+  const [metaphorDensity, setMetaphorDensity] = useState<"minimal" | "moderate" | "rich">(
+    "moderate",
+  );
   const [perspective, setPerspective] = useState<"first_person" | "observational">("first_person");
   const [avoidWords, setAvoidWords] = useState("");
 
@@ -150,7 +164,9 @@ export function AiPoet() {
   // Sync draft couplet from feed if available
   useEffect(() => {
     try {
-      const savedDraft = localStorage.getItem("ek_khwaab_draft_couplet") || localStorage.getItem("ek_khawaab_draft_couplet");
+      const savedDraft =
+        localStorage.getItem("ek_khwaab_draft_couplet") ||
+        localStorage.getItem("ek_khawaab_draft_couplet");
       if (savedDraft && !draftText) {
         setDraftText(savedDraft);
       }
@@ -161,7 +177,11 @@ export function AiPoet() {
 
   const addPhrase = (w: string) => {
     const trimmed = w.trim();
-    if (trimmed && phrases.length < 6 && !phrases.some((p) => p.toLowerCase() === trimmed.toLowerCase())) {
+    if (
+      trimmed &&
+      phrases.length < 6 &&
+      !phrases.some((p) => p.toLowerCase() === trimmed.toLowerCase())
+    ) {
       setPhrases([...phrases, trimmed]);
     }
     setPhraseDraft("");
@@ -333,9 +353,22 @@ export function AiPoet() {
         shayarUid: user.poetId,
         takhallus: user.penName,
         lines: res.hinglish,
+        hinglish: res.hinglish,
+        hindi: res.hindi,
+        urdu: res.urdu,
+        english: res.english ? [res.english] : [],
         sourceScript: "hinglish",
         moodTag: mood,
-        formatType: poetryType === "shayari" ? "Sher" : poetryType.toUpperCase(),
+        formatType:
+          poetryType === "shayari"
+            ? "Sher"
+            : poetryType === "ghazal"
+              ? "Ghazal"
+              : poetryType === "rubai"
+                ? "Qata"
+                : "Nazm",
+        ...(phrases.length ? { seedWords: phrases } : {}),
+        ...(selectedTags.length ? { tags: selectedTags } : {}),
       });
       if (created.error || !created.poem) {
         toast.error(created.error || "Could not publish your poem.");
@@ -381,7 +414,7 @@ export function AiPoet() {
                       "rounded-xl border p-3 text-left transition",
                       active
                         ? "border-crimson bg-blush/60 text-crimson shadow-sm"
-                        : "border-hairline bg-card hover:border-border"
+                        : "border-hairline bg-card hover:border-border",
                     )}
                   >
                     <p className="text-xs font-semibold leading-tight text-ink">{info.title}</p>
@@ -396,7 +429,9 @@ export function AiPoet() {
           {(poetryType === "improve" || poetryType === "continue") && (
             <div>
               <label className={label}>
-                {poetryType === "improve" ? "Your Draft Lines (To Polish)" : "Your Opening Line / Misra"}
+                {poetryType === "improve"
+                  ? "Your Draft Lines (To Polish)"
+                  : "Your Opening Line / Misra"}
               </label>
               <textarea
                 rows={4}
@@ -421,7 +456,9 @@ export function AiPoet() {
           <div>
             <label className={label}>
               Your Situation, Memory, or Feelings
-              <span className="ml-1 text-xs font-normal text-muted-foreground">(The core context)</span>
+              <span className="ml-1 text-xs font-normal text-muted-foreground">
+                (The core context)
+              </span>
             </label>
             <textarea
               rows={4}
@@ -492,7 +529,7 @@ export function AiPoet() {
                       "rounded-full border px-2.5 py-1 text-xs transition",
                       selected
                         ? "border-crimson bg-blush font-medium text-crimson"
-                        : "border-hairline text-muted-foreground hover:border-border"
+                        : "border-hairline text-muted-foreground hover:border-border",
                     )}
                   >
                     {t}
@@ -546,7 +583,9 @@ export function AiPoet() {
                     onClick={() => setIntensity(lvl)}
                     className={cn(
                       "flex-1 rounded-lg py-1.5 text-center text-xs transition",
-                      intensity === lvl ? "bg-ink font-semibold text-primary-foreground" : "text-muted-foreground hover:text-ink"
+                      intensity === lvl
+                        ? "bg-ink font-semibold text-primary-foreground"
+                        : "text-muted-foreground hover:text-ink",
                     )}
                   >
                     {lvl}
@@ -566,7 +605,9 @@ export function AiPoet() {
                   onClick={() => setStyle(s)}
                   className={cn(
                     "rounded-xl border p-3 text-left transition",
-                    style === s ? "border-crimson bg-blush shadow-sm" : "border-hairline hover:border-border"
+                    style === s
+                      ? "border-crimson bg-blush shadow-sm"
+                      : "border-hairline hover:border-border",
                   )}
                 >
                   <p className="text-xs font-semibold text-ink">{STYLE_CARDS[s][0]}</p>
@@ -595,7 +636,9 @@ export function AiPoet() {
                     <label className={label}>Length</label>
                     <select
                       value={length}
-                      onChange={(e) => setLength(e.target.value as "couplet" | "qata" | "short" | "full")}
+                      onChange={(e) =>
+                        setLength(e.target.value as "couplet" | "qata" | "short" | "full")
+                      }
                       className={cn(input, "py-1.5 text-xs")}
                     >
                       <option value="couplet">Couplet (2 lines)</option>
@@ -608,7 +651,9 @@ export function AiPoet() {
                     <label className={label}>Diction</label>
                     <select
                       value={vocabComplexity}
-                      onChange={(e) => setVocabComplexity(e.target.value as "conversational" | "classical")}
+                      onChange={(e) =>
+                        setVocabComplexity(e.target.value as "conversational" | "classical")
+                      }
                       className={cn(input, "py-1.5 text-xs")}
                     >
                       <option value="conversational">Conversational Hindustani</option>
@@ -655,7 +700,10 @@ export function AiPoet() {
           <button
             onClick={run}
             disabled={busy}
-            className={cn(btnPrimary, "w-full py-3 sm:py-3.5 text-sm sm:text-base font-semibold shadow-md")}
+            className={cn(
+              btnPrimary,
+              "w-full py-3 sm:py-3.5 text-sm sm:text-base font-semibold shadow-md",
+            )}
           >
             {busy ? (
               <span className="flex items-center justify-center gap-2">
@@ -689,9 +737,12 @@ export function AiPoet() {
                 <div className="mx-auto grid size-16 place-items-center rounded-full bg-wash text-royal shadow-sm">
                   <Feather className="size-8" />
                 </div>
-                <p className="mt-5 font-serif text-2xl italic text-ink">Your poem will be born here.</p>
+                <p className="mt-5 font-serif text-2xl italic text-ink">
+                  Your poem will be born here.
+                </p>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  Enter your situation, pick your poetic form, and receive original verse that respects your true emotions.
+                  Enter your situation, pick your poetic form, and receive original verse that
+                  respects your true emotions.
                 </p>
               </div>
             )
@@ -704,9 +755,7 @@ export function AiPoet() {
                     {(res.poetryType || poetryType).toUpperCase()}
                   </span>
                   {res.tags && res.tags.length > 0 && (
-                    <span className="text-xs text-muted-foreground">
-                      {res.tags.join(" ")}
-                    </span>
+                    <span className="text-xs text-muted-foreground">{res.tags.join(" ")}</span>
                   )}
                   {poetryType === "improve" && (
                     <button
@@ -737,7 +786,9 @@ export function AiPoet() {
                       Polished Verse:
                     </span>
                     <p className="mt-2 whitespace-pre-line font-serif text-base text-ink">
-                      {Array.isArray(res[script]) ? res[script].join("\n") : String(res[script] ?? "")}
+                      {Array.isArray(res[script])
+                        ? res[script].join("\n")
+                        : String(res[script] ?? "")}
                     </p>
                   </div>
                 </div>
@@ -748,25 +799,34 @@ export function AiPoet() {
                 dir={script === "urdu" ? "rtl" : "ltr"}
                 className={cn(
                   "my-auto py-6 sm:py-10 text-center text-ink",
-                  script === "urdu" ? "urdu text-xl sm:text-2xl" : script === "hindi" ? "deva text-xl sm:text-2xl" : "font-serif text-xl sm:text-2xl md:text-3xl leading-relaxed sm:leading-loose"
+                  script === "urdu"
+                    ? "urdu text-xl sm:text-2xl"
+                    : script === "hindi"
+                      ? "deva text-xl sm:text-2xl"
+                      : "font-serif text-xl sm:text-2xl md:text-3xl leading-relaxed sm:leading-loose",
                 )}
               >
-                {(Array.isArray(res[script]) ? res[script] : [String(res[script] ?? "")]).map((line: string, i: number) => (
-                  <div key={i} className="group relative mx-auto my-2 max-w-2xl">
-                    <input
-                      type="text"
-                      value={line}
-                      onChange={(e) => handleLineChange(i, e.target.value)}
-                      className={cn(
-                        "w-full rounded-lg bg-transparent text-center transition hover:bg-secondary/40 focus:bg-secondary/80 focus:outline-none",
-                        script === "urdu" ? "urdu" : script === "hindi" ? "deva" : "font-serif"
-                      )}
-                    />
-                  </div>
-                ))}
+                {(Array.isArray(res[script]) ? res[script] : [String(res[script] ?? "")]).map(
+                  (line: string, i: number) => (
+                    <div key={i} className="group relative mx-auto my-2 max-w-2xl">
+                      <input
+                        type="text"
+                        value={line}
+                        onChange={(e) => handleLineChange(i, e.target.value)}
+                        className={cn(
+                          "w-full rounded-lg bg-transparent text-center transition hover:bg-secondary/40 focus:bg-secondary/80 focus:outline-none",
+                          script === "urdu" ? "urdu" : script === "hindi" ? "deva" : "font-serif",
+                        )}
+                      />
+                    </div>
+                  ),
+                )}
 
                 {/* Poetic English Interpretation */}
-                <p className="mx-auto mt-6 sm:mt-8 max-w-lg font-sans text-xs sm:text-sm italic text-muted-foreground" dir="ltr">
+                <p
+                  className="mx-auto mt-6 sm:mt-8 max-w-lg font-sans text-xs sm:text-sm italic text-muted-foreground"
+                  dir="ltr"
+                >
                   "{res.english}"
                 </p>
               </div>
@@ -784,8 +844,15 @@ export function AiPoet() {
                         onClick={() => chooseContinuation(c)}
                         className="rounded-2xl border border-hairline bg-card p-3 text-left text-xs transition hover:border-royal hover:shadow-sm"
                       >
-                        <p className={cn("font-serif text-sm font-medium text-ink", script === "urdu" && "urdu")}>
-                          {script === "english" ? c.hinglish : (c[script as "hinglish" | "hindi" | "urdu"] ?? c.hinglish)}
+                        <p
+                          className={cn(
+                            "font-serif text-sm font-medium text-ink",
+                            script === "urdu" && "urdu",
+                          )}
+                        >
+                          {script === "english"
+                            ? c.hinglish
+                            : (c[script as "hinglish" | "hindi" | "urdu"] ?? c.hinglish)}
                         </p>
                         <span className="mt-2 flex items-center gap-1 font-sans text-[11px] text-royal">
                           Apply Line <ArrowRight className="size-3" />
@@ -798,8 +865,13 @@ export function AiPoet() {
 
               {/* Bottom Action Toolbar */}
               <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-4 sm:pt-5">
-                <button onClick={() => void publishToFeed()} disabled={publishing} className={cn(btnPrimary, "px-4 py-2 text-xs sm:text-sm")}>
-                  <Send className="size-3.5 sm:size-4" /> {publishing ? "Publishing..." : "Publish Poem"}
+                <button
+                  onClick={() => void publishToFeed()}
+                  disabled={publishing}
+                  className={cn(btnPrimary, "px-4 py-2 text-xs sm:text-sm")}
+                >
+                  <Send className="size-3.5 sm:size-4" />{" "}
+                  {publishing ? "Publishing..." : "Publish Poem"}
                 </button>
                 <button
                   onClick={() => {
@@ -810,14 +882,28 @@ export function AiPoet() {
                 >
                   <Palette className="size-3.5 sm:size-4" /> Card Studio
                 </button>
-                <button onClick={savePoem} className={cn(btnOutline, "px-3.5 py-2 text-xs sm:text-sm")}>
+                <button
+                  onClick={savePoem}
+                  className={cn(btnOutline, "px-3.5 py-2 text-xs sm:text-sm")}
+                >
                   <Bookmark className="size-3.5 sm:size-4" /> Save Poem
                 </button>
-                <button onClick={() => void copyToClipboard()} className={cn(btnOutline, "px-3.5 py-2 text-xs sm:text-sm")}>
-                  {copied ? <Check className="size-3.5 sm:size-4 text-emerald-600" /> : <Copy className="size-3.5 sm:size-4" />}
+                <button
+                  onClick={() => void copyToClipboard()}
+                  className={cn(btnOutline, "px-3.5 py-2 text-xs sm:text-sm")}
+                >
+                  {copied ? (
+                    <Check className="size-3.5 sm:size-4 text-emerald-600" />
+                  ) : (
+                    <Copy className="size-3.5 sm:size-4" />
+                  )}
                   {copied ? "Copied" : "Copy"}
                 </button>
-                <button onClick={run} disabled={busy} className={cn(btnOutline, "px-3.5 py-2 text-xs sm:text-sm")}>
+                <button
+                  onClick={run}
+                  disabled={busy}
+                  className={cn(btnOutline, "px-3.5 py-2 text-xs sm:text-sm")}
+                >
                   <RefreshCw className="size-3.5 sm:size-4" /> Regenerate
                 </button>
               </div>
@@ -836,7 +922,8 @@ export function AiPoet() {
             How to Write Meaningful Hindi, Urdu &amp; Hinglish Shayari
           </h2>
           <p className="mt-3 text-sm text-muted-foreground leading-relaxed">
-            A comprehensive guide to understanding couplet structure, emotional authenticity, and how word-seeded AI co-writing helps your feelings take flight.
+            A comprehensive guide to understanding couplet structure, emotional authenticity, and
+            how word-seeded AI co-writing helps your feelings take flight.
           </p>
         </div>
 
@@ -848,7 +935,12 @@ export function AiPoet() {
             </div>
             <h3 className="text-base font-semibold text-ink">Sher vs. Ghazal vs. Nazm</h3>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              A <b>Sher (couplet)</b> consists of two balanced lines: the <i>Misra-e-Ula</i> (opening premise) and the <i>Misra-e-Sani</i> (emotional punchline). A <b>Ghazal</b> strings multiple autonomous couplets bound by a shared rhyme (<i>Kaafiya</i>) and refrain (<i>Radif</i>), starting with a <i>Matla</i> and concluding with the poet's signature <i>Maqta</i>. A <b>Nazm</b>, in contrast, follows a single continuous theme from beginning to end.
+              A <b>Sher (couplet)</b> consists of two balanced lines: the <i>Misra-e-Ula</i>{" "}
+              (opening premise) and the <i>Misra-e-Sani</i> (emotional punchline). A <b>Ghazal</b>{" "}
+              strings multiple autonomous couplets bound by a shared rhyme (<i>Kaafiya</i>) and
+              refrain (<i>Radif</i>), starting with a <i>Matla</i> and concluding with the poet's
+              signature <i>Maqta</i>. A <b>Nazm</b>, in contrast, follows a single continuous theme
+              from beginning to end.
             </p>
           </div>
 
@@ -859,7 +951,11 @@ export function AiPoet() {
             </div>
             <h3 className="text-base font-semibold text-ink">How Word-Seeded Poetry Works</h3>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Instead of generic prompts, Ek Khwaab extracts the emotional gravity of your personal seed words (e.g., <i>Chai, Baarish, Khidki, December</i>). The AI analyzes their metaphorical resonance, aligns them into classical meter, and renders authentic couplets simultaneously across Roman Hinglish, Devanagari Hindi, and Nastaliq Urdu without diluting their soulful intimacy.
+              Instead of generic prompts, Ek Khwaab extracts the emotional gravity of your personal
+              seed words (e.g., <i>Chai, Baarish, Khidki, December</i>). The AI analyzes their
+              metaphorical resonance, aligns them into classical meter, and renders authentic
+              couplets simultaneously across Roman Hinglish, Devanagari Hindi, and Nastaliq Urdu
+              without diluting their soulful intimacy.
             </p>
           </div>
 
@@ -870,7 +966,11 @@ export function AiPoet() {
             </div>
             <h3 className="text-base font-semibold text-ink">Poetic Meter (Beher) &amp; Styles</h3>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Meter (<i>Beher</i>) dictates the rhythm and syllable weight of each line. Whether composing in the melancholic, conversational disillusionment of <b>Jaun Elia</b>, the delicate everyday imagery of <b>Gulzar</b>, or the profound philosophical grief of <b>Mirza Ghalib</b>, understanding rhythm ensures your verse lingers in the listener's memory long after it is spoken.
+              Meter (<i>Beher</i>) dictates the rhythm and syllable weight of each line. Whether
+              composing in the melancholic, conversational disillusionment of <b>Jaun Elia</b>, the
+              delicate everyday imagery of <b>Gulzar</b>, or the profound philosophical grief of{" "}
+              <b>Mirza Ghalib</b>, understanding rhythm ensures your verse lingers in the listener's
+              memory long after it is spoken.
             </p>
           </div>
         </div>

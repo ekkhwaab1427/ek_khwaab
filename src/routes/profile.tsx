@@ -1,11 +1,23 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { Lock, LogOut, ShieldCheck, KeyRound, CheckCircle2, Bookmark, Feather, Mail, Loader2, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  Lock,
+  LogOut,
+  ShieldCheck,
+  KeyRound,
+  CheckCircle2,
+  Bookmark,
+  Feather,
+  Mail,
+  Loader2,
+  Sparkles,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import { updateVaultPassword, signOut, updatePublicTakhallus } from "@/lib/auth.service";
 import { getAdminSession } from "@/lib/admin.service";
-import { fetchMySavedPoems } from "@/lib/poems.service";
+import { fetchMyPoems, fetchMySavedPoems } from "@/lib/poems.service";
 import { PoemCard } from "@/components/PoemCard";
 import { IdBadge, RankBadge, btnOutline, btnPrimary, card, input, label } from "@/components/kit";
 import { cn } from "@/lib/utils";
@@ -14,7 +26,10 @@ export const Route = createFileRoute("/profile")({
   head: () => ({
     meta: [
       { title: "My Profile — Ek Khwaab" },
-      { name: "description", content: "Your public poet profile, saved poems and privacy settings." },
+      {
+        name: "description",
+        content: "Your public poet profile, saved poems and privacy settings.",
+      },
       { property: "og:title", content: "My Profile — Ek Khwaab" },
       { property: "og:description", content: "Your pen name, poems and privacy settings." },
     ],
@@ -40,9 +55,27 @@ function Profile() {
   const [penLoading, setPenLoading] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
 
-  // Live bookmarks: the feed's saved poems live in Supabase, not in the seed
-  // store, so hydrate them once per signed-in reader.
-  const [savedFromDb, setSavedFromDb] = useState<Awaited<ReturnType<typeof fetchMySavedPoems>>["poems"]>([]);
+  // Live bookmarks & user's own published verses: fetched directly from
+  // Supabase so Profile works even if the reader opens /profile before /feed.
+  const [savedFromDb, setSavedFromDb] = useState<
+    Awaited<ReturnType<typeof fetchMySavedPoems>>["poems"]
+  >([]);
+
+  const myPoemsQuery = useQuery({
+    queryKey: ["my-poems", u?.poetId],
+    queryFn: async () => {
+      if (!u || u.guest) return [];
+      const res = await fetchMyPoems(u.poetId);
+      return res.poems;
+    },
+    enabled: Boolean(u && !u.guest),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  });
+
+  useEffect(() => {
+    if (u?.penName) setPenDraft(u.penName);
+  }, [u?.penName]);
 
   useEffect(() => {
     if (!u || u.guest) return;
@@ -71,15 +104,30 @@ function Profile() {
     };
   }, [u?.poetId]);
 
+  const mine = useMemo(() => {
+    if (!u) return [];
+    const mineFromDb = myPoemsQuery.data ?? [];
+    const mineLocal = s.poems.filter((p) => p.takhallus === u.penName || p.shayarUid === u.poetId);
+    const map = new Map<string, (typeof mineFromDb)[number]>();
+    for (const p of mineFromDb) map.set(p.id, p);
+    for (const p of mineLocal) {
+      if (!map.has(p.id)) map.set(p.id, p);
+    }
+    return Array.from(map.values());
+  }, [u, myPoemsQuery.data, s.poems]);
+
   if (!u) {
     return (
       <div className="mx-auto max-w-xl px-6 py-24 text-center">
         <div className="mx-auto grid size-16 place-items-center rounded-full bg-wash text-royal">
           <Feather className="size-8" />
         </div>
-        <h1 className="mt-6 text-4xl font-semibold text-ink">Your profile lives behind a pen name</h1>
+        <h1 className="mt-6 text-4xl font-semibold text-ink">
+          Your profile lives behind a pen name
+        </h1>
         <p className="mt-3 text-muted-foreground">
-          Create an anonymous pen name and #EK-ID to start publishing couplets, saving poems, and sealing secret letters.
+          Create an anonymous pen name and #EK-ID to start publishing couplets, saving poems, and
+          sealing secret letters.
         </p>
         <div className="mt-8 flex justify-center gap-3">
           <Link to="/auth" search={{ mode: "signup" }} className={cn(btnPrimary, "px-7 py-3")}>
@@ -93,14 +141,14 @@ function Profile() {
     );
   }
 
-  const mine = s.poems.filter((p) => p.takhallus === u.penName);
   const savedLocal = s.poems.filter((p) => s.saved.includes(p.id));
   const saved = [
     ...savedFromDb.filter((p) => s.saved.includes(p.id)),
     ...savedLocal.filter((p) => !savedFromDb.some((q) => q.id === p.id)),
   ];
   const appreciations = mine.reduce((a, p) => a + p.daad, 0);
-  const mask = (v?: string | null) => (v ? v.slice(0, 2) + "•".repeat(Math.max(3, v.length - 4)) + v.slice(-2) : "—");
+  const mask = (v?: string | null) =>
+    v ? v.slice(0, 2) + "•".repeat(Math.max(3, v.length - 4)) + v.slice(-2) : "—";
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -228,7 +276,9 @@ function Profile() {
             onClick={() => setTab(k)}
             className={cn(
               "flex-1 rounded-full px-2.5 py-1.5 transition text-center whitespace-nowrap sm:px-4 sm:py-2",
-              tab === k ? "bg-background font-semibold text-ink shadow-sm" : "text-muted-foreground hover:text-ink"
+              tab === k
+                ? "bg-background font-semibold text-ink shadow-sm"
+                : "text-muted-foreground hover:text-ink",
             )}
           >
             <span className="sm:hidden">{shortLabel}</span>
@@ -241,8 +291,8 @@ function Profile() {
       {tab === "public" && (
         <div className="mx-auto max-w-3xl space-y-4 sm:space-y-6">
           <div className="rounded-2xl border border-hairline bg-secondary/50 p-4 text-xs text-muted-foreground">
-            <b>How readers see you:</b> your pen name <b>@{u.penName}</b>, poet ID <b>{u.poetId}</b>, and
-            your published verses. Nothing else.
+            <b>How readers see you:</b> your pen name <b>@{u.penName}</b>, poet ID <b>{u.poetId}</b>
+            , and your published verses. Nothing else.
           </div>
           {mine.map((p) => (
             <PoemCard key={p.id} poem={p} globalScript={s.script} />
@@ -250,7 +300,9 @@ function Profile() {
           {!mine.length && (
             <div className={cn(card, "p-12 text-center")}>
               <p className="font-serif text-xl italic text-ink">"Khamosh qalam, naya safar..."</p>
-              <p className="mt-2 text-sm text-muted-foreground">You have not posted any poems yet.</p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                You have not posted any poems yet.
+              </p>
               <div className="mt-6 flex justify-center gap-3">
                 <Link to="/feed" className={btnPrimary}>
                   Write a Poem on Feed
@@ -267,9 +319,7 @@ function Profile() {
       {/* Tab 2: Saved Poems */}
       {tab === "saved" && (
         <div className="mx-auto max-w-3xl space-y-6">
-          <p className="text-sm text-muted-foreground">
-            Verses you've kept for a slower evening.
-          </p>
+          <p className="text-sm text-muted-foreground">Verses you've kept for a slower evening.</p>
           {saved.map((p) => (
             <PoemCard key={p.id} poem={p} globalScript={s.script} />
           ))}
@@ -278,7 +328,8 @@ function Profile() {
               <Bookmark className="mx-auto size-10 text-subtle" />
               <p className="mt-4 font-serif text-xl text-ink">You haven't saved any verses yet</p>
               <p className="mt-2 text-sm text-muted-foreground">
-                Tap the <b>•••</b> menu on any poem, then <b>Save Poem</b>. It will wait for you here.
+                Tap the <b>•••</b> menu on any poem, then <b>Save Poem</b>. It will wait for you
+                here.
               </p>
               <Link to="/feed" className={cn(btnPrimary, "mt-6")}>
                 Explore Trending Shayari
@@ -301,7 +352,8 @@ function Profile() {
             </div>
 
             <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-              Only you can see this. Readers never see your name, email or phone — just your pen name.
+              Only you can see this. Readers never see your name, email or phone — just your pen
+              name.
             </p>
 
             <dl className="mt-6 divide-y divide-hairline">
@@ -329,14 +381,17 @@ function Profile() {
               <h2 className="text-xl font-semibold text-ink">Change your pen name</h2>
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              This is the name readers see. Your new pen name applies to your profile and future poems.
+              This is the name readers see. Your new pen name applies to your profile and future
+              poems.
             </p>
 
             <form onSubmit={handleUpdatePenName} className="mt-6 space-y-4">
               <div>
                 <label className={label}>New pen name</label>
                 <div className="relative mt-1">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 font-semibold text-muted-foreground">@</span>
+                  <span className="absolute left-4 top-1/2 -translate-y-1/2 font-semibold text-muted-foreground">
+                    @
+                  </span>
                   <input
                     type="text"
                     required
@@ -347,11 +402,16 @@ function Profile() {
                   />
                 </div>
                 <p className="mt-1.5 text-xs text-muted-foreground">
-                  Current: <strong className="text-ink">@{u.penName}</strong> • Poet ID: <strong className="text-ink">{u.poetId}</strong>
+                  Current: <strong className="text-ink">@{u.penName}</strong> • Poet ID:{" "}
+                  <strong className="text-ink">{u.poetId}</strong>
                 </p>
               </div>
 
-              <button disabled={penLoading || penDraft.trim() === u.penName} type="submit" className={cn(btnPrimary, "w-full py-3")}>
+              <button
+                disabled={penLoading || penDraft.trim() === u.penName}
+                type="submit"
+                className={cn(btnPrimary, "w-full py-3")}
+              >
                 {penLoading ? (
                   <span className="flex items-center justify-center gap-2">
                     <Loader2 className="size-4 animate-spin" /> Updating...
@@ -420,7 +480,11 @@ function Profile() {
                     className={input}
                   />
                 </div>
-                <button disabled={pwdLoading} type="submit" className={cn(btnPrimary, "w-full py-3")}>
+                <button
+                  disabled={pwdLoading}
+                  type="submit"
+                  className={cn(btnPrimary, "w-full py-3")}
+                >
                   {pwdLoading ? (
                     <span className="flex items-center justify-center gap-2">
                       <Loader2 className="size-4 animate-spin" /> Updating...

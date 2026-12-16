@@ -64,34 +64,41 @@ Sign out and back in, then open `/admin`.
 
 ## Apply the migration
 
-The migration is:
+For the full production migration stack (security hardening, auth triggers, high-concurrency feed RPCs, Hum-Nawa rooms, and Editor's Desk moderation):
+
+```text
+supabase/APPLY_IN_SUPABASE_SQL_EDITOR.sql
+```
+
+Paste that single idempotent file into the Supabase **SQL Editor** and click **Run**, or apply migrations incrementally:
 
 ```text
 supabase/migrations/2026120401_admin_desk.sql
+supabase/migrations/2026121601_admin_desk_moderation.sql
 ```
 
-Paste it into the Supabase **SQL Editor** as one block, or run:
+Or via CLI:
 
 ```bash
 supabase link --project-ref pbotpkpdqvtagkwbpaxz
 supabase db push
 ```
 
-`supabase/config.toml` now points at the live project
-(`pbotpkpdqvtagkwbpaxz`). The previous ID belonged to a different project and
-made CLI commands target the wrong database.
+The admin desk migrations add:
 
-The migration is idempotent. It adds:
+- `public.app_admins` & `public.is_app_admin(uuid)`
+- `poems.is_featured`, `poems.priority`, and `enforce_poem_publish_rate()` admin exemption
+- `safe_poems_feed.is_featured` / `priority` and priority-aware `get_feed_page(...)`
+- `public.admin_dashboard()`, `admin_set_poem_priority(...)`, `admin_list_poems(...)`, `admin_delete_poem(...)`, `admin_list_reports()`, `admin_resolve_report(...)`
+- Admin RLS policies on `poems` and `content_reports`
 
-- `public.app_admins`
-- `public.is_app_admin(uuid)`
-- `poems.is_featured` and `poems.priority`
-- `safe_poems_feed.is_featured` and `safe_poems_feed.priority`
-- a priority-aware `get_feed_page(...)`
-- `public.admin_set_poem_priority(uuid, boolean, integer)`
-- `public.admin_dashboard()`
-- a one-time backfill of the `__ek_featured` marker used by the pre-migration
-  client
+## Batch publishing curated shayaris
+
+Never store admin passwords inside git. Once the editor account is created and confirmed in Supabase:
+
+```bash
+ADMIN_EMAIL="dikshanti@ekkhwaab.com" ADMIN_PASSWORD="<your-password>" node scripts/publish-batch.mjs
+```
 
 ### Verify
 

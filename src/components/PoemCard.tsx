@@ -24,12 +24,7 @@ import { poetId, getPoemSlug, isLivePoemId, type Poem, type Script } from "@/dat
 import { getWordSlug } from "@/data/lughat";
 import { useStore } from "@/lib/store";
 import { patchFeedPoem, removeFeedPoem } from "@/lib/feed-cache";
-import {
-  togglePoemLike,
-  togglePoemBookmark,
-  deletePoem,
-  reportContent,
-} from "@/lib/poems.service";
+import { togglePoemLike, togglePoemBookmark, deletePoem, reportContent } from "@/lib/poems.service";
 import { triggerAutoTranslation } from "@/lib/translation.service";
 import { copyPoem, sharePoem } from "@/lib/share";
 import { detectLughat } from "@/lib/lughat-detect";
@@ -90,13 +85,17 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
   // Curated archive verses have no database row. Their appreciation is a
   // personal, locally remembered action; live poems use the real server count.
   const isCurated = !isLivePoemId(poem.id);
-  const isAuthor = Boolean(!isCurated && (poem.isOwner || (canWrite && me && me.penName === poem.takhallus)));
+  const isAuthor = Boolean(
+    !isCurated && (poem.isOwner || (canWrite && me && me.penName === poem.takhallus)),
+  );
 
+  const displayPoetId = !isCurated && poem.shayarUid ? poem.shayarUid : poetId(poem.takhallus);
   const daad = isCurated ? poem.daad + (liked ? 1 : 0) : poem.daad;
   const commentCount = poem.hashiya.length;
   // The feed RPC returns at most three recent comments, so "3+" is honest
   // when the list is full and the true total is unknown.
-  const commentLabel = commentCount === 0 ? "Comment" : commentCount >= 3 ? "3+" : String(commentCount);
+  const commentLabel =
+    commentCount === 0 ? "Comment" : commentCount >= 3 ? "3+" : String(commentCount);
 
   // Close the overflow menu on Escape and on any outside click.
   useEffect(() => {
@@ -130,7 +129,9 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
     // appreciation personal and local instead of failing a foreign key.
     if (isCurated) {
       store.set((s) => ({
-        liked: s.liked.includes(poem.id) ? s.liked.filter((x) => x !== poem.id) : [...s.liked, poem.id],
+        liked: s.liked.includes(poem.id)
+          ? s.liked.filter((x) => x !== poem.id)
+          : [...s.liked, poem.id],
       }));
       setRipple((r) => r + 1);
       return;
@@ -143,7 +144,9 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
     // Optimistic: heart flips and the count moves immediately. The count is
     // patched by exactly one, never `serverCount + 1`, so it cannot double-count.
     store.set((s) => ({
-      liked: s.liked.includes(poem.id) ? s.liked.filter((x) => x !== poem.id) : [...s.liked, poem.id],
+      liked: s.liked.includes(poem.id)
+        ? s.liked.filter((x) => x !== poem.id)
+        : [...s.liked, poem.id],
     }));
     store.updatePoem(poem.id, { daad: nextDaad });
     patchFeedPoem(qc, poem.id, { daad: nextDaad });
@@ -194,7 +197,9 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
     // Saves for curated verses live in the reader's local collection.
     if (isCurated) {
       store.set((s) => ({
-        saved: s.saved.includes(poem.id) ? s.saved.filter((x) => x !== poem.id) : [...s.saved, poem.id],
+        saved: s.saved.includes(poem.id)
+          ? s.saved.filter((x) => x !== poem.id)
+          : [...s.saved, poem.id],
       }));
       toast.success(saved ? "Removed from Saved Poems" : "Saved to your collection");
       return;
@@ -204,7 +209,9 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
     const previous = store.saved;
 
     store.set((s) => ({
-      saved: s.saved.includes(poem.id) ? s.saved.filter((x) => x !== poem.id) : [...s.saved, poem.id],
+      saved: s.saved.includes(poem.id)
+        ? s.saved.filter((x) => x !== poem.id)
+        : [...s.saved, poem.id],
     }));
 
     const res = await togglePoemBookmark(poem.id, userUid, saved);
@@ -318,7 +325,7 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
         lines: currentLines || canonicalLines,
         script: displayScript,
         penName: poem.takhallus,
-        id: poetId(poem.takhallus),
+        id: displayPoetId,
         theme,
         ratio: "9:16 Story",
       });
@@ -342,11 +349,9 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <span className="text-sm font-semibold text-ink sm:text-base">@{poem.takhallus}</span>
-          <IdBadge id={poetId(poem.takhallus)} />
+          <IdBadge id={displayPoetId} />
           <Pill tone="red">{poem.mood}</Pill>
-          {isAuthor && (
-            <RankBadge count={Math.max(1, store.myPoemCount)} prefix="Your Verse" />
-          )}
+          {isAuthor && <RankBadge count={Math.max(1, store.myPoemCount)} prefix="Your Verse" />}
         </div>
         <div className="flex items-center gap-1.5 sm:gap-2">
           <ScriptSwitch value={script} onChange={setOverride} />
@@ -382,7 +387,15 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
                   )}
                   {quickDownloading ? "Painting card…" : "Quick Download"}
                 </button>
-                <button type="button" role="menuitem" onClick={() => { setMenu(false); void toggleSave(); }} className={menuItem}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenu(false);
+                    void toggleSave();
+                  }}
+                  className={menuItem}
+                >
                   <Bookmark className={cn("size-4", saved && "fill-current text-royal")} />
                   {saved ? "Remove from Saved Poems" : "Save Poem"}
                 </button>
@@ -401,7 +414,10 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
                 <button
                   type="button"
                   role="menuitem"
-                  onClick={() => { setMenu(false); void sharePoem(poem, script); }}
+                  onClick={() => {
+                    setMenu(false);
+                    void sharePoem(poem, script);
+                  }}
                   className={menuItem}
                 >
                   <Link2 className="size-4" /> Share Link
@@ -410,7 +426,10 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
                   <button
                     type="button"
                     role="menuitem"
-                    onClick={() => { setMenu(false); setShowReportModal(true); }}
+                    onClick={() => {
+                      setMenu(false);
+                      setShowReportModal(true);
+                    }}
                     className={menuItem}
                   >
                     <Flag className="size-4" /> Report
@@ -420,7 +439,10 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
                   <button
                     type="button"
                     role="menuitem"
-                    onClick={() => { setMenu(false); setShowDeleteConfirm(true); }}
+                    onClick={() => {
+                      setMenu(false);
+                      setShowDeleteConfirm(true);
+                    }}
                     className={cn(menuItem, "text-crimson hover:bg-blush")}
                   >
                     <Trash2 className="size-4" /> Delete Verse
@@ -456,7 +478,11 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
 
         <VerseFrame tone={surface}>
           {seal > 0 && (
-            <span key={seal} aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
+            <span
+              key={seal}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-10 grid place-items-center"
+            >
               <span className="seal-bloom grid size-20 place-items-center rounded-full bg-seal font-serif text-2xl italic text-white shadow-[inset_0_-4px_10px_rgb(0_0_0/0.35),0_10px_30px_rgb(15_23_42/0.25)] sm:size-24 sm:text-3xl">
                 ek
               </span>
@@ -488,7 +514,8 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
                   meaning
                     ? "border-gold-line bg-cashmere text-gold-ink"
                     : "border-hairline bg-white/60 text-cashmere-ink hover:border-gold-line hover:text-gold-ink",
-                  isMidnight && "border-gold/25 bg-white/5 text-white/70 hover:border-gold/50 hover:text-white"
+                  isMidnight &&
+                    "border-gold/25 bg-white/5 text-white/70 hover:border-gold/50 hover:text-white",
                 )}
               >
                 <Sparkles className="size-3" />
@@ -501,18 +528,23 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
             <div
               className={cn(
                 "mt-4 rounded-xl border p-4 text-left sm:p-5",
-                isMidnight ? "border-gold/25 bg-white/5" : "border-gold-line/70 bg-white/60"
+                isMidnight ? "border-gold/25 bg-white/5" : "border-gold-line/70 bg-white/60",
               )}
             >
               {showEnglish && (
                 <div>
-                  <p className={cn("font-mono text-[10px] uppercase tracking-[0.18em]", isMidnight ? "text-gold" : "text-gold-ink")}>
+                  <p
+                    className={cn(
+                      "font-mono text-[10px] uppercase tracking-[0.18em]",
+                      isMidnight ? "text-gold" : "text-gold-ink",
+                    )}
+                  >
                     English meaning
                   </p>
                   <div
                     className={cn(
                       "mt-2 font-serif text-sm italic leading-relaxed sm:text-base",
-                      isMidnight ? "text-white/85" : "text-ink/85"
+                      isMidnight ? "text-white/85" : "text-ink/85",
                     )}
                   >
                     {poem.english.map((l, i) => (
@@ -522,8 +554,18 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
                 </div>
               )}
               {meaningWords.length > 0 && (
-                <div className={cn(showEnglish && "mt-4 border-t pt-3", showEnglish && (isMidnight ? "border-gold/20" : "border-gold-line/60"))}>
-                  <p className={cn("font-mono text-[10px] uppercase tracking-[0.18em]", isMidnight ? "text-gold" : "text-gold-ink")}>
+                <div
+                  className={cn(
+                    showEnglish && "mt-4 border-t pt-3",
+                    showEnglish && (isMidnight ? "border-gold/20" : "border-gold-line/60"),
+                  )}
+                >
+                  <p
+                    className={cn(
+                      "font-mono text-[10px] uppercase tracking-[0.18em]",
+                      isMidnight ? "text-gold" : "text-gold-ink",
+                    )}
+                  >
                     Lughat in this verse
                   </p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
@@ -536,7 +578,7 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
                           "rounded-full border px-2.5 py-0.5 font-serif text-[11px] italic transition",
                           isMidnight
                             ? "border-gold/30 text-white/80 hover:border-gold hover:text-white"
-                            : "border-gold-line bg-cashmere text-cashmere-ink hover:bg-cashmere-hover hover:text-gold-ink"
+                            : "border-gold-line bg-cashmere text-cashmere-ink hover:bg-cashmere-hover hover:text-gold-ink",
                         )}
                       >
                         {w.roman}
@@ -563,7 +605,7 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
                 <span
                   className={cn(
                     "size-3 rounded-full border transition",
-                    surface === s.id && "ring-2 ring-gold-ink/60 ring-offset-1"
+                    surface === s.id && "ring-2 ring-gold-ink/60 ring-offset-1",
                   )}
                   style={{ backgroundColor: s.bg, borderColor: s.border }}
                 />
@@ -589,9 +631,7 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
               <button
                 key={tag}
                 type="button"
-                onClick={() =>
-                  nav({ to: "/feed", search: { q: tag.replace(/^#/, "") } })
-                }
+                onClick={() => nav({ to: "/feed", search: { q: tag.replace(/^#/, "") } })}
                 className="cursor-pointer rounded-md border border-gold-line bg-cashmere px-2.5 py-0.5 font-serif text-xs italic text-cashmere-ink transition hover:bg-cashmere-hover"
               >
                 {tag.startsWith("#") ? tag : `#${tag}`}
@@ -609,7 +649,10 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
           onClick={toggleLike}
           className={cn(act, liked && "font-semibold text-crimson hover:text-crimson")}
         >
-          <Heart key={ripple} className={cn("ink-ripple size-3.5 shrink-0 sm:size-4", liked && "fill-current")} />
+          <Heart
+            key={ripple}
+            className={cn("ink-ripple size-3.5 shrink-0 sm:size-4", liked && "fill-current")}
+          />
           <span className="truncate">{daad > 0 ? daad : "Appreciate"}</span>
         </button>
 
@@ -670,7 +713,10 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
             <button onClick={() => setShowDeleteConfirm(false)} className={btnOutline}>
               Cancel
             </button>
-            <button onClick={() => void handleDeletePoem()} className={cn(btnPrimary, "bg-crimson hover:bg-crimson/90")}>
+            <button
+              onClick={() => void handleDeletePoem()}
+              className={cn(btnPrimary, "bg-crimson hover:bg-crimson/90")}
+            >
               Confirm Delete
             </button>
           </div>
@@ -693,7 +739,12 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
             <button type="button" onClick={() => setShowReportModal(false)} className={btnOutline}>
               Cancel
             </button>
-            <button type="submit" form="report-poem-form" disabled={submittingReport} className={btnPrimary}>
+            <button
+              type="submit"
+              form="report-poem-form"
+              disabled={submittingReport}
+              className={btnPrimary}
+            >
               {submittingReport ? "Submitting..." : "Submit Report"}
             </button>
           </div>
@@ -710,7 +761,9 @@ export function PoemCard({ poem, globalScript }: { poem: Poem; globalScript: Scr
               onChange={(e) => setReportReason(e.target.value)}
               className={cn(input, "text-sm")}
             >
-              <option value="Contains real personal identity info">Reveals real personal info / doxxing</option>
+              <option value="Contains real personal identity info">
+                Reveals real personal info / doxxing
+              </option>
               <option value="Hateful or abusive content">Hateful or abusive content</option>
               <option value="Plagiarism without attribution">Plagiarism / copied work</option>
               <option value="Spam or promotional material">Spam or advertising</option>

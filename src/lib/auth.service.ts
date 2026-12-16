@@ -19,6 +19,170 @@ export type AuthResponse = {
   error: string | null;
 };
 
+export type SupabaseAuthUserLike = {
+  id: string;
+  email?: string | null;
+  user_metadata?: Record<string, unknown> | null;
+};
+
+export function isMissingRpcOrRelationError(message?: string | null): boolean {
+  return Boolean(
+    message &&
+    /PGRST20[25]|Could not find the function|Could not find the table|does not exist|schema cache/i.test(
+      message,
+    ),
+  );
+}
+
+function normalizePenName(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^@/, "")
+    .replace(/[\s-]+/g, "_");
+}
+
+function normalizePoetId(raw: string | undefined, userId: string): string {
+  const cleaned = (raw ?? "").trim();
+  if (!cleaned) return `#EK-${userId.slice(0, 6).toUpperCase()}`;
+  return cleaned.startsWith("#") ? cleaned : `#${cleaned}`;
+}
+
+/**
+ * Resolve the signed-in user's real DB pen name & #EK-ID, healing missing
+ * vault/profile rows only when none exist. Works both before and after the
+ * hardened schema migrations (where public_shayars.auth_user_id SELECT may be
+ * hidden behind get_my_shayar_profile()).
+ */
+export async function resolveOrProvisionPoetProfile(
+  authUser: SupabaseAuthUserLike,
+  preferred?: {
+    penName?: string;
+    poetId?: string;
+    fullName?: string;
+    vibeCategory?: string;
+    takhallusMeaning?: string;
+  },
+): Promise<{ penName: string; poetId: string; fullName?: string }> {
+  const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+  const metaFullName =
+    preferred?.fullName?.trim() ||
+    (typeof meta["full_name"] === "string" ? meta["full_name"].trim() : "");
+
+  // 1. Primary path: SECURITY DEFINER RPC (hardened schema)
+  try {
+    const { data: rows, error } = await supabase.rpc("get_my_shayar_profile");
+    const row = (rows as { shayar_uid?: string; takhallus?: string }[] | null)?.[0];
+    if (!error && row?.shayar_uid && row.takhallus) {
+      return {
+        penName: row.takhallus,
+        poetId: row.shayar_uid,
+        ...(metaFullName ? { fullName: metaFullName } : {}),
+      };
+    }
+  } catch {
+    // Fall through to table probe below.
+  }
+
+  // 2. Fallback path: direct query by auth_user_id (legacy/base schema)
+  try {
+    const query = supabase
+      .from("public_shayars")
+      .select("shayar_uid,takhallus")
+      .eq("auth_user_id", authUser.id);
+    if (typeof query?.maybeSingle === "function") {
+      const { data: direct } = await query.maybeSingle();
+      if (direct?.shayar_uid && direct.takhallus) {
+        return {
+          penName: direct.takhallus,
+          poetId: direct.shayar_uid,
+          ...(metaFullName ? { fullName: metaFullName } : {}),
+        };
+      }
+    }
+  } catch {
+    // Column SELECT on auth_user_id may be revoked on hardened projects.
+  }
+
+  // 3. Provision vault & public profile when missing
+  const rawPen =
+    preferred?.penName ||
+    (typeof meta["takhallus"] === "string" ? meta["takhallus"] : "") ||
+    authUser.email?.split("@")[0] ||
+    "Musafir";
+  const basePen = normalizePenName(rawPen).slice(0, 36) || "Musafir";
+  const poetId = normalizePoetId(
+    preferred?.poetId || (typeof meta["shayar_uid"] === "string" ? meta["shayar_uid"] : undefined),
+    authUser.id,
+  );
+
+  try {
+    await supabase.from("private_user_vault").upsert(
+      {
+        auth_user_id: authUser.id,
+        real_full_name: metaFullName || "Anonymous Poet",
+        email: authUser.email || `${authUser.id}@ekkhwaab.local`,
+      },
+      { onConflict: "auth_user_id" },
+    );
+
+    const insertPayload = {
+      auth_user_id: authUser.id,
+      shayar_uid: poetId,
+      takhallus: basePen,
+      takhallus_meaning:
+        preferred?.takhallusMeaning?.trim() ||
+        (typeof meta["takhallus_meaning"] === "string" ? meta["takhallus_meaning"] : null),
+      vibe_category:
+        preferred?.vibeCategory ||
+        (typeof meta["vibe_category"] === "string" ? meta["vibe_category"] : null),
+    };
+
+    const { error: insertErr } = await supabase.from("public_shayars").insert(insertPayload);
+
+    if (insertErr && /duplicate|unique|takhallus/i.test(insertErr.message)) {
+      const disambiguated = `${basePen.slice(0, 30)}_${authUser.id.slice(0, 4)}`;
+      await supabase.from("public_shayars").insert({
+        ...insertPayload,
+        takhallus: disambiguated,
+      });
+    }
+
+    // Re-read authoritative row after heal (handles race conditions and triggers)
+    const { data: rpcAfter } = await supabase.rpc("get_my_shayar_profile");
+    const healedRpc = (rpcAfter as { shayar_uid?: string; takhallus?: string }[] | null)?.[0];
+    if (healedRpc?.shayar_uid && healedRpc.takhallus) {
+      return {
+        penName: healedRpc.takhallus,
+        poetId: healedRpc.shayar_uid,
+        ...(metaFullName ? { fullName: metaFullName } : {}),
+      };
+    }
+
+    const qAfter = supabase
+      .from("public_shayars")
+      .select("shayar_uid,takhallus")
+      .eq("auth_user_id", authUser.id);
+    if (typeof qAfter?.maybeSingle === "function") {
+      const { data: directAfter } = await qAfter.maybeSingle();
+      if (directAfter?.shayar_uid && directAfter.takhallus) {
+        return {
+          penName: directAfter.takhallus,
+          poetId: directAfter.shayar_uid,
+          ...(metaFullName ? { fullName: metaFullName } : {}),
+        };
+      }
+    }
+  } catch {
+    // Non-fatal: fallback below still returns consistent session identity.
+  }
+
+  return {
+    penName: basePen,
+    poetId,
+    ...(metaFullName ? { fullName: metaFullName } : {}),
+  };
+}
+
 /**
  * Safely resolves the live redirect URL for auth email operations (confirmation, recovery).
  * The canonical site URL wins for deployed/preview builds so the link is always
@@ -123,8 +287,9 @@ export async function signUpWithVault(payload: SignUpPayload): Promise<AuthRespo
       };
     }
 
+    const authUser = authData.user;
     // When email confirmation is required by Supabase, session is null until user clicks email link
-    if (!authData.session) {
+    if (!authData.session || !authUser) {
       return {
         user: null,
         needsEmailConfirmation: true,
@@ -134,30 +299,34 @@ export async function signUpWithVault(payload: SignUpPayload): Promise<AuthRespo
     }
 
     // 2. Ensure private_user_vault and public_shayars records exist if immediately authenticated
-    await supabase.from("private_user_vault").upsert({
-      auth_user_id: authUserId,
-      real_full_name: payload.fullName.trim(),
-      email: cleanEmail,
-      phone_number: payload.phone?.trim() || null,
-    }, { onConflict: "auth_user_id" });
-
-    // The on_auth_user_created trigger has already provisioned public_shayars
-    // from the signup metadata. Re-assert the pen name through the
-    // SECURITY DEFINER RPC so the client never needs auth_user_id access.
-    await supabase.rpc("update_my_takhallus", {
-      p_takhallus: cleanTakhallus,
-      p_meaning: payload.takhallusMeaning?.trim() || null,
+    const resolved = await resolveOrProvisionPoetProfile(authUser, {
+      penName: cleanTakhallus,
+      poetId: cleanUid,
+      fullName: payload.fullName.trim(),
+      ...(payload.vibeCategory ? { vibeCategory: payload.vibeCategory } : {}),
+      ...(payload.takhallusMeaning ? { takhallusMeaning: payload.takhallusMeaning } : {}),
     });
+
+    // Save optional phone number into vault if provided
+    if (payload.phone?.trim()) {
+      await supabase
+        .from("private_user_vault")
+        .update({ phone_number: payload.phone.trim() })
+        .eq("auth_user_id", authUserId);
+    }
 
     return {
       user: {
-        penName: cleanTakhallus,
-        poetId: cleanUid,
+        penName: resolved.penName,
+        poetId: resolved.poetId,
+        email: authUser.email ?? cleanEmail,
+        ...(resolved.fullName ? { fullName: resolved.fullName } : {}),
       },
       error: null,
     };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "An unexpected error occurred during signup.";
+    const message =
+      err instanceof Error ? err.message : "An unexpected error occurred during signup.";
     return { user: null, error: message };
   }
 }
@@ -181,7 +350,8 @@ export async function signInWithIdentifier(
   if (!cleanIdent.includes("@")) {
     return {
       user: null,
-      error: "Please sign in using your registered email address. Signing in via pen name or phone number is not supported.",
+      error:
+        "Please sign in using your registered email address. Signing in via pen name or phone number is not supported.",
     };
   }
 
@@ -202,7 +372,8 @@ export async function signInWithIdentifier(
           user: null,
           needsEmailConfirmation: true,
           email: cleanIdent.toLowerCase(),
-          error: "Your email address has not been confirmed yet. Please verify your email via the link sent to your inbox, or click 'Resend' below.",
+          error:
+            "Your email address has not been confirmed yet. Please verify your email via the link sent to your inbox, or click 'Resend' below.",
         };
       }
       return {
@@ -211,46 +382,21 @@ export async function signInWithIdentifier(
       };
     }
 
-    // Fetch public shayar profile.
-    // get_my_shayar_profile() is the only supported read path: the client no
-    // longer has SELECT on public_shayars.auth_user_id (migration 2026111301).
-    const { data: profileRows } = await supabase.rpc("get_my_shayar_profile");
-    const profile = profileRows?.[0] ?? null;
-
-    const meta = data.user.user_metadata || {};
-    let penName = profile?.takhallus;
-    let poetId = profile?.shayar_uid;
-
-    // Self-healing: if the profile row is missing, create it now. The session
-    // is authenticated, so the INSERT policy permits this.
-    if (!profile || !profile.shayar_uid) {
-      penName = (meta["takhallus"] as string | undefined)?.trim() || cleanIdent.split("@")[0]!.replace(/\W/g, "_");
-      poetId = (meta["shayar_uid"] as string | undefined) || `#EK-${data.user.id.slice(0, 6).toUpperCase()}`;
-
-      await supabase.from("private_user_vault").upsert({
-        auth_user_id: data.user.id,
-        real_full_name: (meta["full_name"] as string | undefined)?.trim() || "Anonymous Poet",
-        email: data.user.email || cleanIdent.toLowerCase(),
-      }, { onConflict: "auth_user_id" });
-
-      await supabase.from("public_shayars").insert({
-        auth_user_id: data.user.id,
-        shayar_uid: poetId,
-        takhallus: penName,
-        takhallus_meaning: (meta["takhallus_meaning"] as string | undefined) || null,
-        vibe_category: (meta["vibe_category"] as string | undefined) || null,
-      });
-    }
+    // Resolve real public poet profile (RPC first, base-table fallback when un-migrated, auto-heal if missing)
+    const resolved = await resolveOrProvisionPoetProfile(data.user);
 
     return {
       user: {
-        penName: penName || "Musafir",
-        poetId: poetId || `#EK-${data.user.id.slice(0, 6).toUpperCase()}`,
+        penName: resolved.penName,
+        poetId: resolved.poetId,
+        email: data.user.email ?? cleanIdent.toLowerCase(),
+        ...(resolved.fullName ? { fullName: resolved.fullName } : {}),
       },
       error: null,
     };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Sign in failed. Please check your credentials.";
+    const message =
+      err instanceof Error ? err.message : "Sign in failed. Please check your credentials.";
     return { user: null, error: message };
   }
 }
@@ -271,7 +417,9 @@ export async function signOut(): Promise<{ error: string | null }> {
  * Change Vault Password
  * Returns real Supabase response instead of fabricated success (Fixes AS-02).
  */
-export async function updateVaultPassword(newPassword: string): Promise<{ success: boolean; error: string | null }> {
+export async function updateVaultPassword(
+  newPassword: string,
+): Promise<{ success: boolean; error: string | null }> {
   if (!newPassword || newPassword.length < 6) {
     return { success: false, error: "New password must be at least 6 characters." };
   }
@@ -283,14 +431,19 @@ export async function updateVaultPassword(newPassword: string): Promise<{ succes
     }
     return { success: true, error: null };
   } catch (err: unknown) {
-    return { success: false, error: err instanceof Error ? err.message : "Failed to update password." };
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to update password.",
+    };
   }
 }
 
 /**
  * Request Password Reset Email with explicit live site redirectTo
  */
-export async function sendPasswordResetEmail(email: string): Promise<{ success: boolean; error: string | null }> {
+export async function sendPasswordResetEmail(
+  email: string,
+): Promise<{ success: boolean; error: string | null }> {
   const cleanEmail = email.trim().toLowerCase();
   if (!cleanEmail || !cleanEmail.includes("@")) {
     return { success: false, error: "Please provide a valid email address." };
@@ -306,14 +459,19 @@ export async function sendPasswordResetEmail(email: string): Promise<{ success: 
     }
     return { success: true, error: null };
   } catch (err: unknown) {
-    return { success: false, error: err instanceof Error ? err.message : "Failed to send reset email." };
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to send reset email.",
+    };
   }
 }
 
 /**
  * Resend Email Confirmation Link with explicit live site emailRedirectTo
  */
-export async function resendConfirmationEmail(email: string): Promise<{ success: boolean; error: string | null }> {
+export async function resendConfirmationEmail(
+  email: string,
+): Promise<{ success: boolean; error: string | null }> {
   const cleanEmail = email.trim().toLowerCase();
   if (!cleanEmail || !cleanEmail.includes("@")) {
     return { success: false, error: "Please provide a valid email address." };
@@ -333,7 +491,10 @@ export async function resendConfirmationEmail(email: string): Promise<{ success:
     }
     return { success: true, error: null };
   } catch (err: unknown) {
-    return { success: false, error: err instanceof Error ? err.message : "Failed to resend confirmation email." };
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to resend confirmation email.",
+    };
   }
 }
 
@@ -343,17 +504,25 @@ export async function resendConfirmationEmail(email: string): Promise<{ success:
  */
 export async function updatePublicTakhallus(
   newTakhallus: string,
-  meaning?: string
+  meaning?: string,
 ): Promise<{ success: boolean; penName: string; error: string | null }> {
   const cleanTakhallus = newTakhallus.trim().replace(/[\s-]+/g, "_");
   if (cleanTakhallus.length < 2 || cleanTakhallus.length > 40) {
-    return { success: false, penName: cleanTakhallus, error: "Pen name must be between 2 and 40 characters." };
+    return {
+      success: false,
+      penName: cleanTakhallus,
+      error: "Pen name must be between 2 and 40 characters.",
+    };
   }
 
   try {
     const { data: authData, error: userError } = await supabase.auth.getUser();
     if (userError || !authData.user?.id) {
-      return { success: false, penName: cleanTakhallus, error: "You must be signed in to change your pen name." };
+      return {
+        success: false,
+        penName: cleanTakhallus,
+        error: "You must be signed in to change your pen name.",
+      };
     }
 
     const { data: updated, error } = await supabase.rpc("update_my_takhallus", {
@@ -362,7 +531,48 @@ export async function updatePublicTakhallus(
     });
 
     if (error) {
-      return { success: false, penName: cleanTakhallus, error: error.message };
+      if (!isMissingRpcOrRelationError(error.message)) {
+        if (/duplicate|unique/i.test(error.message)) {
+          return {
+            success: false,
+            penName: cleanTakhallus,
+            error: "That pen name is already taken. Try another.",
+          };
+        }
+        return { success: false, penName: cleanTakhallus, error: error.message };
+      }
+
+      // Base schema fallback when update_my_takhallus RPC is not deployed yet.
+      const { data: fallbackUpdated, error: fallbackError } = await supabase
+        .from("public_shayars")
+        .update({
+          takhallus: cleanTakhallus,
+          ...(meaning !== undefined ? { takhallus_meaning: meaning.trim() || null } : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("auth_user_id", authData.user.id)
+        .select("shayar_uid")
+        .maybeSingle();
+
+      if (fallbackError) {
+        if (/duplicate|unique/i.test(fallbackError.message)) {
+          return {
+            success: false,
+            penName: cleanTakhallus,
+            error: "That pen name is already taken. Try another.",
+          };
+        }
+        return { success: false, penName: cleanTakhallus, error: fallbackError.message };
+      }
+      if (!fallbackUpdated) {
+        return {
+          success: false,
+          penName: cleanTakhallus,
+          error: "No public profile found for this account. Please sign in again.",
+        };
+      }
+      await supabase.auth.updateUser({ data: { takhallus: cleanTakhallus } });
+      return { success: true, penName: cleanTakhallus, error: null };
     }
     if (!updated) {
       return {
@@ -372,6 +582,7 @@ export async function updatePublicTakhallus(
       };
     }
 
+    await supabase.auth.updateUser({ data: { takhallus: cleanTakhallus } });
     return { success: true, penName: cleanTakhallus, error: null };
   } catch (err: unknown) {
     return {
@@ -390,7 +601,13 @@ export async function deleteMyAccount(): Promise<{ success: boolean; error: stri
   try {
     const { error } = await supabase.rpc("delete_my_account_rpc");
     if (error) {
-      return { success: false, error: error.message };
+      if (!isMissingRpcOrRelationError(error.message)) {
+        return { success: false, error: error.message };
+      }
+      return {
+        success: false,
+        error: "Account erasure RPC is not active yet. Apply database security migrations first.",
+      };
     }
     await supabase.auth.signOut();
     return { success: true, error: null };

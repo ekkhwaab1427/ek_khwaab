@@ -496,6 +496,30 @@ export type Database = {
         };
         Returns: boolean;
       };
+      admin_list_poems: {
+        Args: {
+          p_search?: string | null;
+          p_limit?: number;
+        };
+        Returns: Json;
+      };
+      admin_delete_poem: {
+        Args: {
+          p_poem_id: string;
+        };
+        Returns: boolean;
+      };
+      admin_list_reports: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      admin_resolve_report: {
+        Args: {
+          p_report_id: string;
+          p_status: string;
+        };
+        Returns: boolean;
+      };
       get_my_shayar_profile: {
         Args: Record<PropertyKey, never>;
         Returns: {

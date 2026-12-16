@@ -139,16 +139,16 @@ describe("Backend Security & Remediation Test Suite", () => {
         TranslationInputSchema.parse({
           poemId: "valid_id",
           sourceLines: [],
-        })
+        }),
       ).toThrow();
 
-      // Rejects lines array exceeding 24 lines
-      const tooManyLines = Array.from({ length: 25 }, (_, i) => `Line ${i + 1}`);
+      // Rejects lines array exceeding 80 lines
+      const tooManyLines = Array.from({ length: 81 }, (_, i) => `Line ${i + 1}`);
       expect(() =>
         TranslationInputSchema.parse({
           poemId: "valid_id",
           sourceLines: tooManyLines,
-        })
+        }),
       ).toThrow();
     });
   });

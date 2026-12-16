@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { detectScript } from "./translation.service";
+import { isMissingRpcOrRelationError, resolveOrProvisionPoetProfile } from "./auth.service";
 import { createPoem } from "./poems.service";
 import { FEATURED_MARKER } from "./feed-cache";
 import type { Poem } from "@/data/poems";
@@ -105,12 +106,7 @@ function isAdminClaim(user: { app_metadata?: Record<string, unknown> | null }): 
 }
 
 function isMissingFunction(message?: string | null): boolean {
-  return Boolean(
-    message &&
-    /PGRST202|PGRST205|Could not find the function|Could not find the table|does not exist|schema cache/i.test(
-      message,
-    ),
-  );
+  return isMissingRpcOrRelationError(message);
 }
 
 /**
@@ -152,48 +148,15 @@ export async function getAdminSession(): Promise<AdminSessionResult> {
       };
     }
 
-    const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
-    let penName =
-      (typeof meta["takhallus"] === "string" ? meta["takhallus"] : "") ||
-      user.email?.split("@")[0]?.replace(/\W/g, "_") ||
-      "Musafir";
-    let poetId =
-      (typeof meta["shayar_uid"] === "string" ? meta["shayar_uid"] : "") ||
-      `#EK-${user.id.slice(0, 6).toUpperCase()}`;
-
-    try {
-      const { data: rows, error: profileError } = await supabase.rpc("get_my_shayar_profile");
-      const profile = !profileError
-        ? (rows as { shayar_uid?: string; takhallus?: string }[] | null)?.[0]
-        : null;
-      if (profile?.shayar_uid && profile.takhallus) {
-        penName = profile.takhallus;
-        poetId = profile.shayar_uid;
-      } else if (!profileError) {
-        // The RPC exists but the profile is missing. Keep the metadata fallback;
-        // publishing heals the missing profile.
-      } else if (!isMissingFunction(profileError.message)) {
-        // Fall through to the direct read below.
-        throw new Error(profileError.message);
-      }
-    } catch {
-      try {
-        const { data: direct } = await supabase
-          .from("public_shayars")
-          .select("shayar_uid,takhallus")
-          .eq("auth_user_id", user.id)
-          .maybeSingle();
-        if (direct?.shayar_uid && direct.takhallus) {
-          penName = direct.takhallus;
-          poetId = direct.shayar_uid;
-        }
-      } catch {
-        // The hardened schema blocks auth_user_id; metadata still works.
-      }
-    }
+    const resolved = await resolveOrProvisionPoetProfile(user);
 
     return {
-      admin: { userId: user.id, email: user.email ?? null, penName, poetId },
+      admin: {
+        userId: user.id,
+        email: user.email ?? null,
+        penName: resolved.penName,
+        poetId: resolved.poetId,
+      },
       error: null,
       unauthenticated: false,
     };
@@ -411,28 +374,8 @@ function parseDashboard(value: unknown): AdminDashboard {
   const totals = (root["totals"] ?? {}) as Record<string, unknown>;
   const activity = (root["activity"] ?? {}) as Record<string, unknown>;
 
-  const poems = (key: string): AdminPoem[] => {
-    const rows = Array.isArray(root[key]) ? (root[key] as Record<string, unknown>[]) : [];
-    return rows.map((row) => {
-      const rawLines = Array.isArray(row["lines"])
-        ? (row["lines"] as unknown[]).map((line) => String(line))
-        : String(row["hinglish_text"] ?? "")
-            .split("\n")
-            .filter(Boolean);
-      return {
-        id: String(row["id"] ?? ""),
-        poet: String(row["poet"] ?? row["takhallus"] ?? "Gumnaam_Shayar"),
-        poetId: String(row["poetId"] ?? row["shayar_uid"] ?? "EK-GUMNAAM"),
-        lines: rawLines,
-        mood: String(row["mood"] ?? row["mood_tag"] ?? "Unspoken Love"),
-        format: String(row["format"] ?? row["format_type"] ?? "Sher"),
-        daad: numberValue(row["daad"] ?? row["daad_count"]),
-        createdAt: String(row["createdAt"] ?? row["created_at"] ?? ""),
-        featured: Boolean(row["featured"] ?? row["is_featured"]),
-        isGumnaam: Boolean(row["isGumnaam"] ?? row["is_gumnaam"]),
-      };
-    });
-  };
+  const poems = (key: string): AdminPoem[] =>
+    mapAdminPoemList(Array.isArray(root[key]) ? (root[key] as unknown[]) : []);
 
   const poets = (key: string): AdminPoet[] => {
     const rows = Array.isArray(root[key]) ? (root[key] as Record<string, unknown>[]) : [];
@@ -504,9 +447,23 @@ export type AdminPublishInput = {
   lines: string[];
   moodTag: string;
   formatType: string;
+  hinglish?: string[];
+  hindi?: string[];
+  urdu?: string[];
   english?: string[];
   tags?: string[];
+  seedWords?: string[];
   featured: boolean;
+};
+
+export type AdminReport = {
+  id: string;
+  targetType: "poem" | "comment" | "khat";
+  targetId: string;
+  reason: string;
+  status: "pending" | "reviewed" | "removed";
+  createdAt: string;
+  preview: string | null;
 };
 
 export async function publishAdminPoem(
@@ -527,7 +484,11 @@ export async function publishAdminPoem(
     takhallus: session.admin.penName,
     lines,
     sourceScript: detectScript(lines.join("\n")),
+    ...(input.hinglish?.length ? { hinglish: input.hinglish } : {}),
+    ...(input.hindi?.length ? { hindi: input.hindi } : {}),
+    ...(input.urdu?.length ? { urdu: input.urdu } : {}),
     ...(input.english?.length ? { english: input.english } : {}),
+    ...(input.seedWords?.length ? { seedWords: input.seedWords } : {}),
     moodTag: input.moodTag,
     formatType: input.formatType,
     ...(input.tags?.length ? { tags: input.tags } : {}),
@@ -566,21 +527,220 @@ export async function setPoemFeatured(
       p_featured: featured,
       p_priority: featured ? 100 : 0,
     });
-    if (error) {
-      if (isMissingFunction(error.message)) {
-        return {
-          success: false,
-          error:
-            "Pinning another poet's verse needs the admin migration. Apply supabase/migrations/2026120401_admin_desk.sql, then try again.",
-        };
-      }
+    if (!error) {
+      return { success: true, error: null };
+    }
+
+    if (!isMissingFunction(error.message)) {
       return { success: false, error: error.message };
+    }
+
+    // Legacy schema fallback for poems authored by the admin themselves:
+    // toggle FEATURED_MARKER inside seed_words via owner UPDATE policy.
+    const { data: row } = await supabase
+      .from("poems")
+      .select("id,shayar_uid,seed_words")
+      .eq("id", poemId)
+      .maybeSingle();
+
+    if (row && row.shayar_uid === session.admin.poetId) {
+      const current = Array.isArray(row.seed_words) ? row.seed_words : [];
+      const cleaned = current.filter((w) => w !== FEATURED_MARKER);
+      const nextSeeds = featured ? [FEATURED_MARKER, ...cleaned] : cleaned;
+      const { error: updErr } = await supabase
+        .from("poems")
+        .update({
+          seed_words: nextSeeds.length ? nextSeeds : null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", poemId);
+      if (!updErr) return { success: true, error: null };
+    }
+
+    return {
+      success: false,
+      error:
+        "Pinning another poet's verse requires the admin migration. Apply supabase/APPLY_IN_SUPABASE_SQL_EDITOR.sql in Supabase SQL Editor.",
+    };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Could not update the pin.",
+    };
+  }
+}
+
+function mapAdminPoemList(rows: unknown[]): AdminPoem[] {
+  return rows.map((raw) => {
+    const row = (raw ?? {}) as Record<string, unknown>;
+    const rawLines = Array.isArray(row["lines"])
+      ? (row["lines"] as unknown[]).map((line) => String(line))
+      : String(row["hinglish_text"] ?? row["hindi_text"] ?? row["urdu_text"] ?? "")
+          .split("\n")
+          .filter(Boolean);
+    const seedWords = Array.isArray(row["seed_words"])
+      ? (row["seed_words"] as unknown[]).map(String)
+      : [];
+    return {
+      id: String(row["id"] ?? ""),
+      poet: String(row["poet"] ?? row["takhallus"] ?? "Gumnaam_Shayar"),
+      poetId: String(row["poetId"] ?? row["shayar_uid"] ?? "EK-GUMNAAM"),
+      lines: rawLines,
+      mood: String(row["mood"] ?? row["mood_tag"] ?? "Unspoken Love"),
+      format: String(row["format"] ?? row["format_type"] ?? "Sher"),
+      daad: numberValue(row["daad"] ?? row["daad_count"]),
+      createdAt: String(row["createdAt"] ?? row["created_at"] ?? ""),
+      featured:
+        Boolean(row["featured"] ?? row["is_featured"]) || seedWords.includes(FEATURED_MARKER),
+      isGumnaam: Boolean(row["isGumnaam"] ?? row["is_gumnaam"]),
+    };
+  });
+}
+
+export async function fetchAllAdminPoems(
+  search = "",
+): Promise<{ poems: AdminPoem[]; error: string | null }> {
+  const session = await getAdminSession();
+  if (!session.admin) {
+    return { poems: [], error: session.error || "Admin access required." };
+  }
+
+  try {
+    const { data, error } = await supabase.rpc("admin_list_poems", {
+      p_search: search.trim() || null,
+      p_limit: 50,
+    });
+    if (!error && Array.isArray(data)) {
+      return { poems: mapAdminPoemList(data), error: null };
+    }
+    if (error && !isMissingFunction(error.message)) {
+      return { poems: [], error: error.message };
+    }
+
+    // Legacy base-table fallback when admin_list_poems is not deployed yet
+    let q = supabase
+      .from("poems")
+      .select(
+        "id,shayar_uid,hinglish_text,hindi_text,urdu_text,english_translation,mood_tag,format_type,daad_count,created_at,is_gumnaam,seed_words",
+      )
+      .order("created_at", { ascending: false })
+      .limit(50);
+
+    const term = search.trim();
+    if (term) {
+      q = q.ilike("hinglish_text", `%${term}%`);
+    }
+
+    const { data: tableRows, error: tableErr } = await q;
+    if (tableErr) return { poems: [], error: tableErr.message };
+
+    const rows = (tableRows ?? []) as AdminPoemRow[];
+    const uids = Array.from(new Set(rows.filter((r) => !r.is_gumnaam).map((r) => r.shayar_uid)));
+    const names = await resolvePoetNames(uids);
+    return { poems: rows.map((row) => toAdminPoem(row, names)), error: null };
+  } catch (err: unknown) {
+    return {
+      poems: [],
+      error: err instanceof Error ? err.message : "Could not load poems.",
+    };
+  }
+}
+
+export async function deleteAdminPoem(
+  poemId: string,
+): Promise<{ success: boolean; error: string | null }> {
+  const session = await getAdminSession();
+  if (!session.admin) {
+    return { success: false, error: session.error || "Admin access required." };
+  }
+
+  try {
+    const { data, error } = await supabase.rpc("admin_delete_poem", { p_poem_id: poemId });
+    if (!error) {
+      return { success: Boolean(data), error: data ? null : "Poem not found." };
+    }
+    if (!isMissingFunction(error.message)) {
+      return { success: false, error: error.message };
+    }
+
+    // Fallback for admin's own authored rows when admin_delete_poem RPC isn't deployed
+    const { error: delErr } = await supabase.from("poems").delete().eq("id", poemId);
+    if (delErr) {
+      return {
+        success: false,
+        error: "Deleting another poet's verse requires the admin moderation SQL migration.",
+      };
     }
     return { success: true, error: null };
   } catch (err: unknown) {
     return {
       success: false,
-      error: err instanceof Error ? err.message : "Could not update the pin.",
+      error: err instanceof Error ? err.message : "Could not delete poem.",
+    };
+  }
+}
+
+export async function fetchAdminReports(): Promise<{
+  reports: AdminReport[];
+  error: string | null;
+  migrationMissing?: boolean;
+}> {
+  const session = await getAdminSession();
+  if (!session.admin) {
+    return { reports: [], error: session.error || "Admin access required." };
+  }
+
+  try {
+    const { data, error } = await supabase.rpc("admin_list_reports");
+    if (!error && Array.isArray(data)) {
+      return {
+        reports: data.map((raw) => {
+          const r = (raw ?? {}) as Record<string, unknown>;
+          return {
+            id: String(r["id"] ?? ""),
+            targetType: String(r["targetType"] ?? "poem") as AdminReport["targetType"],
+            targetId: String(r["targetId"] ?? ""),
+            reason: String(r["reason"] ?? ""),
+            status: String(r["status"] ?? "pending") as AdminReport["status"],
+            createdAt: String(r["createdAt"] ?? ""),
+            preview: typeof r["preview"] === "string" ? r["preview"] : null,
+          };
+        }),
+        error: null,
+      };
+    }
+    if (error && isMissingFunction(error.message)) {
+      return { reports: [], error: null, migrationMissing: true };
+    }
+    return { reports: [], error: error?.message ?? null };
+  } catch (err: unknown) {
+    return {
+      reports: [],
+      error: err instanceof Error ? err.message : "Could not load reports.",
+    };
+  }
+}
+
+export async function resolveAdminReport(
+  reportId: string,
+  status: "reviewed" | "removed",
+): Promise<{ success: boolean; error: string | null }> {
+  const session = await getAdminSession();
+  if (!session.admin) {
+    return { success: false, error: session.error || "Admin access required." };
+  }
+
+  try {
+    const { data, error } = await supabase.rpc("admin_resolve_report", {
+      p_report_id: reportId,
+      p_status: status,
+    });
+    if (error) return { success: false, error: error.message };
+    return { success: Boolean(data), error: null };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Could not update report.",
     };
   }
 }

@@ -7,8 +7,10 @@ import {
   ArrowRight,
   BarChart3,
   BookOpen,
+  Check,
   Crown,
   Feather,
+  Flag,
   Heart,
   Loader2,
   LogOut,
@@ -16,23 +18,32 @@ import {
   Pin,
   PinOff,
   RefreshCw,
+  Search,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { MOODS } from "@/data/poems";
 import { useStore } from "@/lib/store";
-import { signOut } from "@/lib/auth.service";
-import { prependFeedPoem } from "@/lib/feed-cache";
+import { signInWithIdentifier, signOut } from "@/lib/auth.service";
+import { patchFeedPoem, prependFeedPoem, removeFeedPoem } from "@/lib/feed-cache";
+import { detectScript, triggerAutoTranslation } from "@/lib/translation.service";
 import {
+  deleteAdminPoem,
   fetchAdminDashboard,
+  fetchAdminReports,
+  fetchAllAdminPoems,
   getAdminSession,
   publishAdminPoem,
+  resolveAdminReport,
   setPoemFeatured,
   type AdminIdentity,
   type AdminPoem,
+  type AdminReport,
 } from "@/lib/admin.service";
+import { Modal } from "@/components/Modal";
 import { cn } from "@/lib/utils";
 import { btnGhost, btnOutline, btnPrimary, card, chip, input, label } from "@/components/kit";
 
@@ -94,32 +105,45 @@ function StatCard({
 function AdminPage() {
   const qc = useQueryClient();
   const nav = useNavigate();
-  const { user } = useStore();
+  const { user, set, updatePoem } = useStore();
 
   const [checking, setChecking] = useState(true);
   const [session, setSession] = useState<AdminIdentity | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [unauthenticated, setUnauthenticated] = useState(false);
 
+  // Inline editor sign-in form states
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
+
+  // Composer states
   const [text, setText] = useState("");
   const [mood, setMood] = useState<string>(MOODS[0]!);
   const [format, setFormat] = useState<string>("Sher");
+  const [tagsDraft, setTagsDraft] = useState("");
+  const [autoTranslate, setAutoTranslate] = useState(true);
   const [pin, setPin] = useState(true);
   const [publishing, setPublishing] = useState(false);
+
+  // Moderation & Pinning states
   const [pinningId, setPinningId] = useState<string | null>(null);
+  const [poemSearch, setPoemSearch] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<AdminPoem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
+
+  const loadAdminSession = async () => {
+    setChecking(true);
+    const result = await getAdminSession();
+    setSession(result.admin);
+    setAccessError(result.error);
+    setUnauthenticated(result.unauthenticated);
+    setChecking(false);
+  };
 
   useEffect(() => {
-    let active = true;
-    void getAdminSession().then((result) => {
-      if (!active) return;
-      setSession(result.admin);
-      setAccessError(result.error);
-      setUnauthenticated(result.unauthenticated);
-      setChecking(false);
-    });
-    return () => {
-      active = false;
-    };
+    void loadAdminSession();
   }, []);
 
   const dashboard = useQuery({
@@ -130,11 +154,56 @@ function AdminPage() {
     refetchOnWindowFocus: false,
   });
 
+  const poemsLibrary = useQuery({
+    queryKey: ["admin", "poems", session?.userId, poemSearch],
+    queryFn: () => fetchAllAdminPoems(poemSearch),
+    enabled: Boolean(session),
+    staleTime: 20_000,
+    refetchOnWindowFocus: false,
+  });
+
+  const reportsQuery = useQuery({
+    queryKey: ["admin", "reports", session?.userId],
+    queryFn: fetchAdminReports,
+    enabled: Boolean(session),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  });
+
   const data = dashboard.data;
   const topPoems = useMemo(() => data?.topPoems ?? [], [data]);
   const topPoets = useMemo(() => data?.topPoets ?? [], [data]);
   const recentPoets = useMemo(() => data?.recentPoets ?? [], [data]);
   const recentPoems = useMemo(() => data?.recentPoems ?? [], [data]);
+  const moderatedPoems = useMemo(() => poemsLibrary.data?.poems ?? [], [poemsLibrary.data]);
+  const reports = useMemo(() => reportsQuery.data?.reports ?? [], [reportsQuery.data]);
+
+  const refreshAll = () => {
+    void dashboard.refetch();
+    void poemsLibrary.refetch();
+    void reportsQuery.refetch();
+  };
+
+  const handleInlineSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loginEmail.trim() || !loginPassword) {
+      toast.error("Enter both your editor email and password.");
+      return;
+    }
+    setSigningIn(true);
+    try {
+      const res = await signInWithIdentifier(loginEmail.trim(), loginPassword);
+      if (res.error || !res.user) {
+        toast.error(res.error || "Sign in failed.");
+        return;
+      }
+      set({ user: res.user });
+      setLoginPassword("");
+      await loadAdminSession();
+    } finally {
+      setSigningIn(false);
+    }
+  };
 
   const handlePublish = async () => {
     const lines = text
@@ -147,12 +216,19 @@ function AdminPage() {
       return;
     }
 
+    const parsedTags = tagsDraft
+      .split(/[\s,]+/)
+      .map((t) => t.trim().replace(/^#+/, ""))
+      .filter(Boolean)
+      .slice(0, 8);
+
     setPublishing(true);
     try {
       const result = await publishAdminPoem({
         lines,
         moodTag: mood,
         formatType: format,
+        ...(parsedTags.length ? { tags: parsedTags } : {}),
         featured: pin,
       });
 
@@ -161,14 +237,26 @@ function AdminPage() {
         return;
       }
 
-      prependFeedPoem(qc, result.poem);
+      const published = result.poem;
+      prependFeedPoem(qc, published);
+      set((s) => ({ poems: [published, ...s.poems] }));
+
+      if (autoTranslate) {
+        const sourceScript = detectScript(lines.join("\n"));
+        void triggerAutoTranslation(published.id, lines, sourceScript, (updates) => {
+          updatePoem(published.id, updates);
+          patchFeedPoem(qc, published.id, updates);
+        });
+      }
+
       setText("");
+      setTagsDraft("");
       toast.success(
         pin
           ? "Published and pinned above the feed. It is live now."
           : "Published to the feed. It is live now.",
       );
-      void dashboard.refetch();
+      refreshAll();
     } finally {
       setPublishing(false);
     }
@@ -183,14 +271,56 @@ function AdminPage() {
         return;
       }
       toast.success(poem.featured ? "Unpinned from the top." : "Pinned above the feed.");
-      void dashboard.refetch();
+      refreshAll();
     } finally {
       setPinningId(null);
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await deleteAdminPoem(deleteTarget.id);
+      if (!res.success) {
+        toast.error(res.error || "Could not delete the verse.");
+        return;
+      }
+      removeFeedPoem(qc, deleteTarget.id);
+      set((s) => ({ poems: s.poems.filter((p) => p.id !== deleteTarget.id) }));
+      toast.success("Verse removed from the feed.");
+      setDeleteTarget(null);
+      refreshAll();
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleResolveReport = async (report: AdminReport, status: "reviewed" | "removed") => {
+    setResolvingId(report.id);
+    try {
+      const res = await resolveAdminReport(report.id, status);
+      if (!res.success) {
+        toast.error(res.error || "Could not resolve report.");
+        return;
+      }
+      if (status === "removed" && report.targetType === "poem") {
+        removeFeedPoem(qc, report.targetId);
+      }
+      toast.success(
+        status === "removed" ? "Reported content removed." : "Report marked as reviewed.",
+      );
+      refreshAll();
+    } finally {
+      setResolvingId(null);
+    }
+  };
+
   const handleSignOut = async () => {
     await signOut();
+    set({ user: null });
+    setSession(null);
+    setUnauthenticated(true);
     nav({ to: "/auth", search: { mode: "signin" } });
   };
 
@@ -223,16 +353,54 @@ function AdminPage() {
             <>
               <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                 Sign in with the editor account to see the mushaira's numbers, publish a shayari,
-                and pin the verses that deserve the first light.
+                pin featured verses, and moderate reports.
               </p>
-              <div className="mt-6 flex flex-wrap justify-center gap-2.5">
-                <Link to="/auth" search={{ mode: "signin", next: "/admin" }} className={btnPrimary}>
-                  Sign in as editor
-                </Link>
-                <Link to="/feed" className={btnOutline}>
-                  Back to the feed
-                </Link>
-              </div>
+              <form onSubmit={handleInlineSignIn} className="mt-6 space-y-3 text-left">
+                <div>
+                  <label className={label} htmlFor="admin-email">
+                    Editor email
+                  </label>
+                  <input
+                    id="admin-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="dikshanti@ekkhwaab.com"
+                    className={input}
+                  />
+                </div>
+                <div>
+                  <label className={label} htmlFor="admin-password">
+                    Password
+                  </label>
+                  <input
+                    id="admin-password"
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="Enter editor password"
+                    className={input}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2.5 pt-2">
+                  <button type="submit" disabled={signingIn} className={cn(btnPrimary, "flex-1")}>
+                    {signingIn ? (
+                      <span className="flex items-center justify-center gap-2">
+                        <Loader2 className="size-4 animate-spin" /> Signing in…
+                      </span>
+                    ) : (
+                      "Sign in to Editor Desk"
+                    )}
+                  </button>
+                  <Link to="/feed" className={btnOutline}>
+                    Back to feed
+                  </Link>
+                </div>
+              </form>
             </>
           ) : (
             <>
@@ -303,12 +471,17 @@ function AdminPage() {
             </div>
             <button
               type="button"
-              onClick={() => void dashboard.refetch()}
-              disabled={dashboard.isFetching}
+              onClick={refreshAll}
+              disabled={dashboard.isFetching || poemsLibrary.isFetching}
               className={cn(btnGhost, "px-2.5 py-2")}
               aria-label="Refresh dashboard"
             >
-              <RefreshCw className={cn("size-4", dashboard.isFetching && "animate-spin")} />
+              <RefreshCw
+                className={cn(
+                  "size-4",
+                  (dashboard.isFetching || poemsLibrary.isFetching) && "animate-spin",
+                )}
+              />
             </button>
             <button type="button" onClick={handleSignOut} className={cn(btnOutline, "px-2.5 py-2")}>
               <LogOut className="size-4" />
@@ -421,8 +594,8 @@ function AdminPage() {
               </div>
             </div>
 
-            <div className="mt-3 flex flex-wrap items-end gap-2.5">
-              <div className="min-w-[8rem] flex-1">
+            <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+              <div>
                 <label className={label} htmlFor="admin-format">
                   Form
                 </label>
@@ -439,7 +612,23 @@ function AdminPage() {
                   ))}
                 </select>
               </div>
-              <label className="flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-hairline bg-background px-3 text-[11px] font-medium text-ink sm:h-[42px] sm:text-xs">
+              <div>
+                <label className={label} htmlFor="admin-tags">
+                  Tags &amp; Poet Credit (optional)
+                </label>
+                <input
+                  id="admin-tags"
+                  type="text"
+                  value={tagsDraft}
+                  onChange={(event) => setTagsDraft(event.target.value)}
+                  placeholder="Lucky, betiii, Aadat"
+                  className={input}
+                />
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              <label className="flex flex-1 cursor-pointer items-center gap-2 rounded-xl border border-hairline bg-background px-3 py-2.5 text-[11px] font-medium text-ink sm:text-xs">
                 <input
                   type="checkbox"
                   checked={pin}
@@ -447,6 +636,15 @@ function AdminPage() {
                   className="size-3.5 accent-[var(--royal)]"
                 />
                 Pin above the feed
+              </label>
+              <label className="flex flex-1 cursor-pointer items-center gap-2 rounded-xl border border-hairline bg-background px-3 py-2.5 text-[11px] font-medium text-ink sm:text-xs">
+                <input
+                  type="checkbox"
+                  checked={autoTranslate}
+                  onChange={(event) => setAutoTranslate(event.target.checked)}
+                  className="size-3.5 accent-[var(--royal)]"
+                />
+                Auto-translate (HI / UR / EN)
               </label>
             </div>
 
@@ -651,6 +849,188 @@ function AdminPage() {
           </section>
         </div>
 
+        {/* Moderation Library: search, pin, and delete any live verse */}
+        <section className={cn(card, "mt-4 p-4 sm:p-6")}>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-gold-ink">
+                Moderation Library
+              </p>
+              <h2 className="mt-1 font-serif text-xl font-semibold text-ink sm:text-2xl">
+                Manage published verses
+              </h2>
+            </div>
+            <div className="relative w-full sm:w-72">
+              <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
+              <input
+                type="search"
+                value={poemSearch}
+                onChange={(e) => setPoemSearch(e.target.value)}
+                placeholder="Search verses, tags, pen name…"
+                className={cn(input, "py-2 pl-9 text-xs")}
+              />
+            </div>
+          </div>
+
+          <div className="mt-4 divide-y divide-hairline">
+            {poemsLibrary.isLoading && (
+              <div className="space-y-2 py-4">
+                {[0, 1, 2].map((k) => (
+                  <div key={k} className="h-12 animate-pulse rounded-xl bg-muted/70" />
+                ))}
+              </div>
+            )}
+            {!poemsLibrary.isLoading && !moderatedPoems.length && (
+              <p className="py-6 text-center text-xs text-muted-foreground">
+                No matching live verses found in Supabase.
+              </p>
+            )}
+            {moderatedPoems.map((poem) => (
+              <div key={poem.id} className="flex items-start justify-between gap-3 py-3">
+                <div className="min-w-0 flex-1">
+                  <Link
+                    to="/poetry/$slug"
+                    params={{ slug: poem.id }}
+                    className="line-clamp-2 font-serif text-sm italic text-ink hover:text-royal"
+                  >
+                    {twoLines(poem.lines)}
+                  </Link>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-subtle">
+                    <span className="font-medium text-muted-foreground">@{poem.poet}</span>
+                    <span>·</span>
+                    <span>{poem.mood}</span>
+                    <span>·</span>
+                    <span>{poem.format}</span>
+                    <span>·</span>
+                    <span>{relativeTime(poem.createdAt)}</span>
+                    {poem.featured && (
+                      <span className="rounded-full bg-gold-line/35 px-1.5 py-px font-semibold text-gold-ink">
+                        Pinned
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handlePin(poem)}
+                    disabled={pinningId === poem.id}
+                    className={cn(
+                      "grid size-8 place-items-center rounded-full border border-hairline text-subtle transition hover:border-royal hover:text-royal",
+                      poem.featured && "border-royal/30 bg-wash text-royal",
+                    )}
+                    title={poem.featured ? "Unpin" : "Pin to top"}
+                    aria-label={poem.featured ? "Unpin verse" : "Pin verse"}
+                  >
+                    {pinningId === poem.id ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : poem.featured ? (
+                      <PinOff className="size-3.5" />
+                    ) : (
+                      <Pin className="size-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(poem)}
+                    className="grid size-8 place-items-center rounded-full border border-hairline text-subtle transition hover:border-crimson hover:bg-blush hover:text-crimson"
+                    title="Delete verse"
+                    aria-label="Delete verse"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Content Reports Moderation Queue */}
+        <section className={cn(card, "mt-4 p-4 sm:p-6")}>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-gold-ink">
+                Safety &amp; Moderation
+              </p>
+              <h2 className="mt-1 font-serif text-xl font-semibold text-ink sm:text-2xl">
+                Community reports
+              </h2>
+            </div>
+            <Flag className="size-5 text-crimson/70" />
+          </div>
+
+          {reportsQuery.data?.migrationMissing ? (
+            <p className="mt-3 rounded-xl border border-hairline bg-secondary/50 p-3 text-xs text-muted-foreground">
+              Reports moderation unlocks once{" "}
+              <code className="font-mono text-ink">supabase/APPLY_IN_SUPABASE_SQL_EDITOR.sql</code>{" "}
+              is applied in Supabase.
+            </p>
+          ) : !reports.length ? (
+            <p className="py-6 text-center text-xs text-muted-foreground">
+              No pending or past community reports.
+            </p>
+          ) : (
+            <div className="mt-3 divide-y divide-hairline">
+              {reports.map((rep) => (
+                <div
+                  key={rep.id}
+                  className="flex flex-wrap items-center justify-between gap-3 py-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] uppercase text-ink">
+                        {rep.targetType}
+                      </span>
+                      <span
+                        className={cn(
+                          "rounded-full px-2 py-0.5 font-mono text-[10px] uppercase",
+                          rep.status === "pending"
+                            ? "bg-blush text-crimson"
+                            : rep.status === "removed"
+                              ? "bg-ink text-white"
+                              : "bg-wash text-royal",
+                        )}
+                      >
+                        {rep.status}
+                      </span>
+                      <span className="text-[11px] text-subtle">{relativeTime(rep.createdAt)}</span>
+                    </div>
+                    <p className="mt-1 text-xs font-medium text-ink">{rep.reason}</p>
+                    {rep.preview && (
+                      <p className="mt-0.5 line-clamp-1 font-serif text-xs italic text-muted-foreground">
+                        “{rep.preview}”
+                      </p>
+                    )}
+                  </div>
+                  {rep.status === "pending" && (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={resolvingId === rep.id}
+                        onClick={() => void handleResolveReport(rep, "reviewed")}
+                        className={cn(btnOutline, "px-3 py-1.5 text-xs")}
+                      >
+                        <Check className="size-3.5" /> Dismiss
+                      </button>
+                      <button
+                        type="button"
+                        disabled={resolvingId === rep.id}
+                        onClick={() => void handleResolveReport(rep, "removed")}
+                        className={cn(
+                          btnPrimary,
+                          "bg-crimson px-3 py-1.5 text-xs hover:bg-crimson/90",
+                        )}
+                      >
+                        <Trash2 className="size-3.5" /> Remove Content
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
         {/* Latest verses */}
         <section className={cn(card, "mt-4 p-4 sm:p-6")}>
           <div className="flex flex-wrap items-end justify-between gap-2">
@@ -703,6 +1083,40 @@ function AdminPage() {
           Signed in as {session.email || `@${session.penName}`} · {user?.poetId ?? session.poetId}
         </p>
       </div>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        title="Delete this verse from Ek Khwaab?"
+        tone="danger"
+        description="This permanently deletes the poem and its likes/comments from the database."
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+              className={btnOutline}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => void handleConfirmDelete()}
+              className={cn(btnPrimary, "bg-crimson hover:bg-crimson/90")}
+            >
+              {deleting ? "Deleting…" : "Confirm Delete"}
+            </button>
+          </div>
+        }
+      >
+        {deleteTarget && (
+          <p className="rounded-xl bg-blush/50 p-3 font-serif text-sm italic text-ink">
+            {twoLines(deleteTarget.lines)}
+          </p>
+        )}
+      </Modal>
     </div>
   );
 }
