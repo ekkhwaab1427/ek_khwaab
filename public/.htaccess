@@ -46,8 +46,10 @@ DirectoryIndex index.html
   #    Worker (blueprint §3.8) handles new slugs before the origin sees them.
   RewriteRule ^(poetry|dictionary)(/|$) - [R=404,L]
 
-  # 6. SPA fallback for known client routes only.
-  RewriteRule ^ /index.html [L]
+  # 6. SPA fallback for dynamic client routes (/auth, /profile, /admin, /khat/*).
+  #    Serves the empty TanStack Start CSR shell (_shell.html) instead of Home's
+  #    SSR HTML (/index.html) so React never throws hydration mismatch #418.
+  RewriteRule ^ /_shell.html [L]
 </IfModule>
 
 # ----------------------------------------------------------------------------
@@ -107,7 +109,7 @@ DirectoryIndex index.html
 # Per-path robots policy. Global "index, follow" currently leaks indexable
 # /auth, /profile and /letters pages into the index.
 <IfModule mod_setenvif.c>
-  SetEnvIf Request_URI "^/(auth|profile|private-vault)" NOINDEX
+  SetEnvIf Request_URI "^/(auth|profile|private-vault|admin)" NOINDEX
 </IfModule>
 <IfModule mod_headers.c>
   Header set X-Robots-Tag "noindex, nofollow, noarchive" env=NOINDEX

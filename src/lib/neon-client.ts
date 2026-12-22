@@ -21,6 +21,8 @@ type AuthListener = (event: AuthEvent, session: NeonAuthSession | null) => void;
 const listeners = new Set<AuthListener>();
 let jwtCache: { token: string; expMs: number } | null = null;
 let jwtInFlight: Promise<string | null> | null = null;
+let sessionCache: { value: NeonAuthSession; at: number } | null = null;
+let sessionInFlight: Promise<NeonAuthSession | null> | null = null;
 
 export function getNeonAuthUrl(): string {
   const fromVite =
@@ -51,6 +53,7 @@ export function getRoomsWsUrl(code: string, token: string): string {
 export function clearJwtCache(): void {
   jwtCache = null;
   jwtInFlight = null;
+  sessionCache = null;
 }
 
 export function onAuthStateChange(listener: AuthListener): () => void {
@@ -129,16 +132,55 @@ export async function neonAuthRequest<T = Record<string, unknown>>(
   }
 }
 
-export async function getSession(): Promise<NeonAuthSession | null> {
-  const res = await neonAuthRequest<{ user?: NeonAuthUser; session?: NeonAuthSession["session"] } | null>(
-    "/get-session",
-    { method: "GET" },
-  );
-  if (!res.ok || !res.data || !res.data.user?.id) return null;
-  return {
-    user: res.data.user,
-    session: res.data.session ?? null,
-  };
+function consumeOAuthVerifierFromUrl(): string | null {
+  if (typeof window === "undefined" || !window.location?.search) return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const verifier = params.get("neon_auth_session_verifier");
+    if (!verifier) return null;
+    params.delete("neon_auth_session_verifier");
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash || ""}`;
+    window.history.replaceState(window.history.state ?? {}, document.title || "", nextUrl);
+    return verifier;
+  } catch {
+    return null;
+  }
+}
+
+export async function getSession(forceRefresh = false): Promise<NeonAuthSession | null> {
+  if (sessionInFlight) return sessionInFlight;
+
+  const verifier = consumeOAuthVerifierFromUrl();
+  if (!verifier && !forceRefresh && sessionCache && Date.now() - sessionCache.at < 5_000) {
+    return sessionCache.value;
+  }
+
+  const path = verifier
+    ? `/get-session?neon_auth_session_verifier=${encodeURIComponent(verifier)}`
+    : "/get-session";
+
+  const task = (async () => {
+    const res = await neonAuthRequest<{ user?: NeonAuthUser; session?: NeonAuthSession["session"] } | null>(
+      path,
+      { method: "GET" },
+    );
+    if (!res.ok || !res.data || !res.data.user?.id) {
+      sessionCache = null;
+      return null;
+    }
+    const resolved: NeonAuthSession = {
+      user: res.data.user,
+      session: res.data.session ?? null,
+    };
+    sessionCache = { value: resolved, at: Date.now() };
+    return resolved;
+  })().finally(() => {
+    if (sessionInFlight === task) sessionInFlight = null;
+  });
+
+  sessionInFlight = task;
+  return task;
 }
 
 export async function getAuthJwt(forceRefresh = false): Promise<string | null> {

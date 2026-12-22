@@ -5,6 +5,10 @@ import { POEMS, getPoemSlug } from "../src/data/poems.ts";
 import { LUGHAT, getWordSlug } from "../src/data/lughat.ts";
 import { TOPICS } from "../src/data/topics.ts";
 
+// Must be set before loading Nitro's TanStack Start server bundle so
+// `X-TSS_SHELL: true` renders a clean CSR shell for fallback routes (/auth, etc.).
+process.env.TSS_PRERENDERING = "true";
+
 const SITE_URL = "https://ekkhwaab.in";
 const DIST_DIR = path.resolve("dist");
 
@@ -129,6 +133,28 @@ for (const p of corePages) {
   await prerenderRoute(p);
 }
 console.log(`✓ Pre-rendered ${corePages.length} core application routes.`);
+
+// A2. Pure CSR fallback shell (_shell.html) for dynamic/auth/query routes (/auth?..., /profile, /admin, /khat/...)
+// Prevents React hydration error #418 caused by falling back to Home's pre-rendered HTML.
+try {
+  const shellRes = await nitroApp.fetch(
+    new Request("http://localhost/", {
+      headers: {
+        host: "ekkhwaab.in",
+        "X-TSS_SHELL": "true",
+        "user-agent": "Mozilla/5.0",
+      },
+    }),
+    { ASSETS: { fetch: () => new Response("Not Found", { status: 404 }) } },
+  );
+  if (shellRes.ok) {
+    const shellHtml = (await shellRes.text()).replace(/https:\/\/ek-khawaab\.vercel\.app/g, SITE_URL);
+    fs.writeFileSync(path.join(DIST_DIR, "_shell.html"), shellHtml, "utf8");
+    console.log("✓ Generated dist/_shell.html (TanStack Start CSR fallback shell).");
+  }
+} catch (err) {
+  console.warn("⚠ Failed to generate _shell.html:", err.message);
+}
 
 // B. Topic Category Pages
 let topicCount = 0;
