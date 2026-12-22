@@ -1,15 +1,7 @@
-import { supabase } from "@/integrations/supabase/client";
 import { POEMS, isLivePoemId, type Poem, type Script, type TranslationStatus } from "@/data/poems";
+import { apiFetch } from "@/lib/neon-client";
 import { detectScript } from "./translation.service";
-import { resolveOrProvisionPoetProfile } from "./auth.service";
-import {
-  FEATURED_MARKER,
-  hydrateDirectRows,
-  poemContentKey,
-  toPoem,
-  type DirectPoemRow,
-  type FeedRow,
-} from "./feed-cache";
+import { FEATURED_MARKER, toPoem, type FeedRow } from "./feed-cache";
 
 export type CreatePoemPayload = {
   shayarUid: string;
@@ -25,7 +17,6 @@ export type CreatePoemPayload = {
   seedWords?: string[];
   tags?: string[];
   isGumnaam?: boolean;
-  /** Admin-only: place this poem above the chronological feed. */
   featured?: boolean;
 };
 
@@ -46,181 +37,35 @@ export type ReportContentPayload = {
   reason: string;
 };
 
-/** PostgREST's "relation/function is not deployed yet" family. */
-function isMissingRelationError(message?: string | null): boolean {
-  return Boolean(
-    message &&
-    /PGRST20[25]|Could not find the table|Could not find the function|does not exist|schema cache/i.test(
-      message,
-    ),
-  );
-}
-
-/**
- * Fetch poems from the secure safe_poems_feed view with keyset pagination.
- * Zero leaks of takhallus or shayar_uid for is_gumnaam poems at the database level (Fixes RT-04, RL-02).
- */
 export async function fetchPoems(options: FetchPoemsOptions = {}): Promise<FetchPoemsResult> {
   const limit = options.limit || 20;
-  try {
-    let query = supabase
-      .from("safe_poems_feed")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(limit + 1);
+  const qs = new URLSearchParams({ limit: String(limit) });
+  if (options.cursor) qs.set("cursor", options.cursor);
 
-    if (options.cursor) {
-      query = query.lt("created_at", options.cursor);
-    }
+  const { data, error } = await apiFetch<{ poems?: FeedRow[]; nextCursor?: string | null }>(
+    `/api/feed?${qs.toString()}`,
+    { auth: "optional" },
+  );
 
-    const { data, error } = await query;
-
-    if (error) {
-      console.error("[PoemsService] Database fetch error:", error.message);
-      // If error on initial load without cursor, fallback to seeds to maintain experience, but report error
-      if (!options.cursor) {
-        return { poems: POEMS, nextCursor: null, error: error.message };
-      }
-      return { poems: [], nextCursor: null, error: error.message };
-    }
-
-    if (!data || data.length === 0) {
-      if (!options.cursor) {
-        return { poems: POEMS, nextCursor: null, error: null };
-      }
-      return { poems: [], nextCursor: null, error: null };
-    }
-
-    const hasMore = data.length > limit;
-    const pageRows = hasMore ? data.slice(0, limit) : data;
-    const nextCursor = hasMore ? pageRows[pageRows.length - 1]!.created_at : null;
-
-    // Fetch comments for the fetched poems
-    const poemIds = pageRows.map((r) => r.id);
-    const commentsByPoem: Record<string, { by: string; text: string }[]> = {};
-
-    if (poemIds.length > 0) {
-      const { data: commentsData } = await supabase
-        .from("comments")
-        .select(
-          `
-          id,
-          poem_id,
-          shayar_uid,
-          comment_text,
-          created_at,
-          public_shayars (
-            takhallus
-          )
-        `,
-        )
-        .in("poem_id", poemIds)
-        .order("created_at", { ascending: true });
-
-      if (commentsData) {
-        for (const c of commentsData) {
-          if (!commentsByPoem[c.poem_id]) {
-            commentsByPoem[c.poem_id] = [];
-          }
-          const authorTakhallus =
-            (c.public_shayars as { takhallus?: string } | null)?.takhallus ||
-            `Reader_${c.shayar_uid ? c.shayar_uid.replace(/\W/g, "") : "Anon"}`;
-          commentsByPoem[c.poem_id]!.push({
-            by: authorTakhallus,
-            text: c.comment_text,
-          });
-        }
-      }
-    }
-
-    // Map DB view rows to Poem domain model
-    const dbPoems: Poem[] = pageRows.map((row) => {
-      const hinglishLines = row.hinglish_text ? row.hinglish_text.split("\n") : [];
-      const hindiLines = row.hindi_text ? row.hindi_text.split("\n") : hinglishLines;
-      const urduLines = row.urdu_text ? row.urdu_text.split("\n") : hinglishLines;
-      const englishLines = row.english_translation ? row.english_translation.split("\n") : [];
-
-      const rawSeedWords = Array.isArray(row.seed_words) ? row.seed_words : [];
-      const markerFeatured = rawSeedWords.includes(FEATURED_MARKER);
-      const visibleSeeds = rawSeedWords.filter((w: string) => w && w !== FEATURED_MARKER);
-      const seedTags: string[] =
-        visibleSeeds.length > 0
-          ? visibleSeeds.map((w: string) => (w.startsWith("#") ? w : `#${w}`))
-          : [`#${(row.mood_tag || "Shayari").replace(/\s+/g, "")}`];
-      if ((row.is_featured || markerFeatured) && !seedTags.includes("#featured")) {
-        seedTags.unshift("#featured");
-      }
-
-      return {
-        id: row.id,
-        takhallus: row.takhallus || "Gumnaam_Shayar",
-        shayarUid: row.shayar_uid,
-        isOwner: Boolean(row.is_owner),
-        format: row.format_type || "Sher",
-        mood: row.mood_tag || "Unspoken Love",
-        style: "Modern",
-        paper: "kora",
-        hinglish: hinglishLines,
-        hindi: hindiLines,
-        urdu: urduLines,
-        english: englishLines,
-        sourceLanguage: detectScript(row.hinglish_text || row.hindi_text || row.urdu_text || ""),
-        translationStatus: {
-          hinglish: hinglishLines.length ? "completed" : "pending",
-          hindi: hindiLines.length ? "completed" : "pending",
-          urdu: urduLines.length ? "completed" : "pending",
-          english: englishLines.length ? "completed" : "pending",
-        },
-        daad: row.daad_count ?? 0,
-        muqarrar: 0,
-        hashiya: commentsByPoem[row.id] || [],
-        tags: seedTags,
-      };
-    });
-
-    // On initial page without cursor, merge with seed poems without duplicating
+  if (error || !data) {
     if (!options.cursor) {
-      const existingIds = new Set(dbPoems.map((p) => p.id));
-      const existingKeys = new Set(dbPoems.map(poemContentKey).filter(Boolean));
-      const extraSeeds = POEMS.filter(
-        (p) => !existingIds.has(p.id) && !existingKeys.has(poemContentKey(p))
-      );
-      return { poems: [...dbPoems, ...extraSeeds], nextCursor, error: null };
+      return { poems: POEMS, nextCursor: null, error: error || "Feed unavailable" };
     }
-
-    return { poems: dbPoems, nextCursor, error: null };
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to load poems feed.";
-    console.error("[PoemsService] fetchPoems exception:", message);
-    if (!options.cursor) {
-      return { poems: POEMS, nextCursor: null, error: message };
-    }
-    return { poems: [], nextCursor: null, error: message };
+    return { poems: [], nextCursor: null, error: error || "Feed unavailable" };
   }
+
+  const rows = Array.isArray(data.poems) ? data.poems : [];
+  if (rows.length === 0 && !options.cursor) {
+    return { poems: POEMS, nextCursor: null, error: null };
+  }
+
+  return {
+    poems: rows.map(toPoem),
+    nextCursor: data.nextCursor ?? null,
+    error: null,
+  };
 }
 
-async function resolveMyPoetProfile(
-  payload: CreatePoemPayload,
-): Promise<{ shayarUid: string; takhallus: string } | null> {
-  try {
-    const { data: authData } = await supabase.auth.getUser();
-    const authUser = authData?.user;
-    if (!authUser) return null;
-
-    const resolved = await resolveOrProvisionPoetProfile(authUser, {
-      ...(payload.takhallus ? { penName: payload.takhallus } : {}),
-      ...(payload.shayarUid ? { poetId: payload.shayarUid } : {}),
-    });
-    return { shayarUid: resolved.poetId, takhallus: resolved.penName };
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Publish a new poem to the database.
- * Returns true server poem or real error (Fixes RT-03). Zero fake fallbacks.
- */
 export async function createPoem(
   payload: CreatePoemPayload,
 ): Promise<{ poem: Poem | null; error: string | null }> {
@@ -240,16 +85,10 @@ export async function createPoem(
   }
 
   const sourceScript: Script = payload.sourceScript || detectScript(rawLines.join("\n"));
-
-  const hinglishLines = payload.hinglish ?? (sourceScript === "hinglish" ? rawLines : []);
-  const hindiLines = payload.hindi ?? (sourceScript === "hindi" ? rawLines : []);
-  const urduLines = payload.urdu ?? (sourceScript === "urdu" ? rawLines : []);
-  const englishLines = payload.english ?? (sourceScript === "english" ? rawLines : []);
-
-  const hinglishJoined = (hinglishLines.length ? hinglishLines : rawLines).join("\n").trim();
-  const hindiJoined = (hindiLines.length ? hindiLines : rawLines).join("\n").trim();
-  const urduJoined = (urduLines.length ? urduLines : rawLines).join("\n").trim();
-  const englishJoined = englishLines.join("\n").trim();
+  const hinglish = payload.hinglish ?? (sourceScript === "hinglish" ? rawLines : rawLines);
+  const hindi = payload.hindi ?? (sourceScript === "hindi" ? rawLines : rawLines);
+  const urdu = payload.urdu ?? (sourceScript === "urdu" ? rawLines : rawLines);
+  const english = payload.english ?? (sourceScript === "english" ? rawLines : []);
 
   const normalizedSeeds = Array.from(
     new Set(
@@ -262,101 +101,46 @@ export async function createPoem(
     ? [FEATURED_MARKER, ...normalizedSeeds.filter((w) => w !== FEATURED_MARKER)]
     : normalizedSeeds;
 
-  const hasCustomHindi = Boolean(payload.hindi?.length);
-  const hasCustomUrdu = Boolean(payload.urdu?.length);
-  const hasCustomEnglish = Boolean(payload.english?.length);
-  const hasCustomHinglish = Boolean(payload.hinglish?.length);
+  const { data, error } = await apiFetch<{ poem?: FeedRow }>("/api/poems", {
+    method: "POST",
+    auth: "required",
+    body: {
+      hinglish,
+      hindi,
+      urdu,
+      english,
+      moodTag: payload.moodTag,
+      formatType: payload.formatType || (rawLines.length === 2 ? "Sher" : "Nazm"),
+      seedWords,
+      isGumnaam: Boolean(payload.isGumnaam),
+      featured: Boolean(payload.featured),
+    },
+  });
 
+  if (error || !data?.poem) {
+    return { poem: null, error: error || "Failed to publish poem." };
+  }
+
+  const mapped = toPoem(data.poem);
   const initialStatus: Partial<Record<Script, TranslationStatus>> = {
-    hindi: sourceScript === "hindi" || hasCustomHindi ? "completed" : "pending",
-    urdu: sourceScript === "urdu" || hasCustomUrdu ? "completed" : "pending",
-    english: sourceScript === "english" || hasCustomEnglish ? "completed" : "pending",
-    hinglish: sourceScript === "hinglish" || hasCustomHinglish ? "completed" : "pending",
+    hindi: sourceScript === "hindi" || Boolean(payload.hindi?.length) ? "completed" : "pending",
+    urdu: sourceScript === "urdu" || Boolean(payload.urdu?.length) ? "completed" : "pending",
+    english: sourceScript === "english" || Boolean(payload.english?.length) ? "completed" : "pending",
+    hinglish:
+      sourceScript === "hinglish" || Boolean(payload.hinglish?.length) ? "completed" : "pending",
   };
 
-  try {
-    const insertPoem = (shayarUid: string) =>
-      supabase
-        .from("poems")
-        .insert({
-          shayar_uid: shayarUid,
-          hinglish_text: hinglishJoined,
-          hindi_text: hindiJoined,
-          urdu_text: urduJoined,
-          english_translation: englishJoined || null,
-          mood_tag: payload.moodTag,
-          format_type: payload.formatType || (rawLines.length === 2 ? "Sher" : "Nazm"),
-          seed_words: seedWords && seedWords.length > 0 ? seedWords : null,
-          is_gumnaam: payload.isGumnaam || false,
-        })
-        .select()
-        .single();
-
-    let publishedUid = payload.shayarUid;
-    let publishedTakhallus = payload.takhallus;
-    let { data, error } = await insertPoem(publishedUid);
-
-    // A stale local #EK-ID or a missing auth-trigger profile makes the INSERT
-    // policy reject the row. Heal the profile once, then retry with the real
-    // server-side ID instead of leaving the user with a silent failure.
-    if (
-      (error || !data) &&
-      /row-level security|violates foreign key|permission denied|not authorized/i.test(
-        error?.message ?? "",
-      )
-    ) {
-      const healed = await resolveMyPoetProfile(payload);
-      if (healed && healed.shayarUid !== publishedUid) {
-        publishedUid = healed.shayarUid;
-        publishedTakhallus = healed.takhallus;
-        ({ data, error } = await insertPoem(publishedUid));
-      }
-    }
-
-    if (error || !data) {
-      return { poem: null, error: error?.message || "Failed to publish poem." };
-    }
-
-    const createdTags = Array.from(
-      new Set([
-        ...(seedWords ?? [])
-          .filter((word) => word !== FEATURED_MARKER)
-          .map((w) => (w.startsWith("#") ? w : `#${w}`)),
-        ...(payload.featured ? ["#featured"] : []),
-      ]),
-    );
-
-    const createdPoem: Poem = {
-      id: data.id,
-      takhallus: payload.isGumnaam ? "Gumnaam_Shayar" : publishedTakhallus,
-      shayarUid: data.shayar_uid,
+  return {
+    poem: {
+      ...mapped,
       isOwner: true,
-      format: data.format_type || "Sher",
-      mood: data.mood_tag,
-      style: "Modern",
-      paper: "kora",
-      hinglish: hinglishLines.length ? hinglishLines : rawLines,
-      hindi: hindiLines.length ? hindiLines : rawLines,
-      urdu: urduLines.length ? urduLines : rawLines,
-      english: englishLines,
       sourceLanguage: sourceScript,
       translationStatus: initialStatus,
-      daad: data.daad_count ?? 0,
-      muqarrar: 0,
-      hashiya: [],
-      tags: createdTags,
-    };
-
-    return { poem: createdPoem, error: null };
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to publish poem.";
-    return { poem: null, error: message };
-  }
+    },
+    error: null,
+  };
 }
 
-/**
- * Updates an existing poem's translations in the remote database.
- */
 export async function updatePoemTranslations(
   poemId: string,
   translations: {
@@ -366,368 +150,161 @@ export async function updatePoemTranslations(
     english: string[];
   },
 ): Promise<{ success: boolean; error: string | null }> {
-  try {
-    const { error } = await supabase
-      .from("poems")
-      .update({
-        hinglish_text: translations.hinglish.join("\n"),
-        hindi_text: translations.hindi.join("\n"),
-        urdu_text: translations.urdu.join("\n"),
-        english_translation: translations.english.join("\n"),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", poemId);
-
-    if (error) {
-      return { success: false, error: error.message };
-    }
-    return { success: true, error: null };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Failed to update translations.",
-    };
-  }
+  const { error } = await apiFetch(`/api/poems/${encodeURIComponent(poemId)}/translations`, {
+    method: "PATCH",
+    auth: "required",
+    body: translations,
+  });
+  return { success: !error, error };
 }
 
-/**
- * Fetch a single published poem by its UUID for the detail page.
- */
 export async function fetchPoemById(id: string): Promise<Poem | null> {
   if (!isLivePoemId(id)) return null;
-  try {
-    const { data, error } = await supabase
-      .from("safe_poems_feed")
-      .select("*")
-      .eq("id", id)
-      .maybeSingle();
-
-    if (!error && data) {
-      return toPoem({ ...(data as FeedRow), recent_comments: null });
-    }
-
-    if (error && !isMissingRelationError(error.message)) return null;
-
-    // Production may not have the hardened view yet. The base row is enough
-    // to render the poem; pen names and comments are attached by the hydrator.
-    const fallback = await supabase.from("poems").select("*").eq("id", id).maybeSingle();
-    if (fallback.error || !fallback.data) return null;
-    const [poem] = await hydrateDirectRows([fallback.data as DirectPoemRow]);
-    return poem ?? null;
-  } catch {
-    return null;
-  }
+  const { data, error } = await apiFetch<{ poem?: FeedRow }>(
+    `/api/poems/${encodeURIComponent(id)}`,
+    { auth: "optional" },
+  );
+  if (error || !data?.poem) return null;
+  return toPoem(data.poem);
 }
 
-/**
- * The full comment thread for a live poem's detail page. The feed RPC only
- * carries the three most recent, so the drawer asks for the whole list once.
- */
 export async function fetchPoemComments(
   poemId: string,
 ): Promise<{ comments: Poem["hashiya"]; error: string | null }> {
   if (!isLivePoemId(poemId)) return { comments: [], error: null };
-  try {
-    const { data, error } = await supabase
-      .from("comments")
-      .select(
-        `
-        id,
-        comment_text,
-        public_shayars (
-          takhallus
-        )
-      `,
-      )
-      .eq("poem_id", poemId)
-      .order("created_at", { ascending: true });
-
-    if (error) return { comments: [], error: error.message };
-
-    const rows = (data ?? []) as {
-      id: string;
-      comment_text: string;
-      public_shayars: { takhallus?: string } | null;
-    }[];
-
-    return {
-      comments: rows.map((c) => ({
-        id: c.id,
-        by: c.public_shayars?.takhallus || "Reader",
-        text: c.comment_text,
-      })),
-      error: null,
-    };
-  } catch (err: unknown) {
-    return {
-      comments: [],
-      error: err instanceof Error ? err.message : "Could not load comments.",
-    };
-  }
-}
-
-/**
- * A poet's published count, used for the rank badge. Returns null when the
- * feed view is unavailable so the caller can keep its curated fallback.
- */
-export async function fetchPoetPoemCount(takhallus: string): Promise<number | null> {
-  try {
-    const { count, error } = await supabase
-      .from("safe_poems_feed")
-      .select("id", { count: "exact", head: true })
-      .eq("takhallus", takhallus);
-    if (!error) return count ?? 0;
-    if (!isMissingRelationError(error.message)) return null;
-
-    const { data: profile } = await supabase
-      .from("public_shayars")
-      .select("shayar_uid")
-      .eq("takhallus", takhallus)
-      .maybeSingle();
-    if (!profile?.shayar_uid) return 0;
-
-    const { count: fallbackCount, error: fallbackError } = await supabase
-      .from("poems")
-      .select("id", { count: "exact", head: true })
-      .eq("shayar_uid", profile.shayar_uid);
-    if (fallbackError) return null;
-    return fallbackCount ?? 0;
-  } catch {
-    return null;
-  }
-}
-
-async function queryPoemsWithFallback(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  applyFilter: (query: any) => any,
-  viewerUid?: string,
-): Promise<{ poems: Poem[]; error: string | null }> {
-  const { data: rows, error: viewError } = await applyFilter(
-    supabase.from("safe_poems_feed").select("*"),
+  const { data, error } = await apiFetch<{ comments?: Poem["hashiya"] }>(
+    `/api/poems/${encodeURIComponent(poemId)}/comments`,
+    { auth: "none" },
   );
-
-  if (!viewError) {
-    return {
-      poems: ((rows ?? []) as FeedRow[]).map((row) => toPoem({ ...row, recent_comments: null })),
-      error: null,
-    };
-  }
-
-  if (!isMissingRelationError(viewError.message)) {
-    return { poems: [], error: viewError.message };
-  }
-
-  const { data: baseRows, error: baseError } = await applyFilter(
-    supabase.from("poems").select("*"),
-  );
-  if (baseError) return { poems: [], error: baseError.message };
-
   return {
-    poems: await hydrateDirectRows((baseRows ?? []) as DirectPoemRow[], viewerUid),
+    comments: Array.isArray(data?.comments) ? data.comments : [],
+    error,
+  };
+}
+
+export async function fetchPoetPoemCount(takhallus: string): Promise<number | null> {
+  const { data, error } = await apiFetch<{ count?: number }>(
+    `/api/poets/${encodeURIComponent(takhallus)}/count`,
+    { auth: "none" },
+  );
+  if (error || typeof data?.count !== "number") return null;
+  return data.count;
+}
+
+export async function fetchMySavedPoems(
+  _shayarUid: string,
+): Promise<{ poems: Poem[]; error: string | null }> {
+  const { data, error } = await apiFetch<{ poems?: FeedRow[] }>("/api/me/bookmarks", {
+    auth: "required",
+  });
+  if (error || !data) return { poems: [], error };
+  return { poems: (data.poems ?? []).map(toPoem), error: null };
+}
+
+export async function fetchMyPoems(
+  _shayarUid: string,
+): Promise<{ poems: Poem[]; error: string | null }> {
+  const { data, error } = await apiFetch<{ poems?: FeedRow[] }>("/api/me/poems", {
+    auth: "required",
+  });
+  if (error || !data) return { poems: [], error };
+  return { poems: (data.poems ?? []).map(toPoem), error: null };
+}
+
+export async function togglePoemLike(
+  poemId: string,
+  _shayarUid: string,
+  currentlyLiked: boolean,
+): Promise<{ success: boolean; liked: boolean; daad?: number; error: string | null }> {
+  const { data, error } = await apiFetch<{ liked?: boolean; daad?: number }>(
+    `/api/poems/${encodeURIComponent(poemId)}/like`,
+    { method: "POST", auth: "required" },
+  );
+  if (error || !data) {
+    return { success: false, liked: currentlyLiked, error };
+  }
+  return {
+    success: true,
+    liked: Boolean(data.liked),
+    ...(typeof data.daad === "number" ? { daad: data.daad } : {}),
     error: null,
   };
 }
 
-/**
- * Fetch the signed-in reader's bookmarked poems. Bookmarks are stored as
- * ids, so this joins them back to the public feed view in one extra round trip.
- */
-export async function fetchMySavedPoems(
-  shayarUid: string,
-): Promise<{ poems: Poem[]; error: string | null }> {
-  try {
-    const { data: marks, error: markError } = await supabase
-      .from("bookmarks")
-      .select("poem_id")
-      .eq("shayar_uid", shayarUid);
-
-    if (markError) return { poems: [], error: markError.message };
-
-    const ids = (marks ?? [])
-      .map((m) => m.poem_id as string)
-      .filter((id): id is string => Boolean(id));
-    if (!ids.length) return { poems: [], error: null };
-
-    return await queryPoemsWithFallback((q) => q.in("id", ids), shayarUid);
-  } catch (err: unknown) {
-    return {
-      poems: [],
-      error: err instanceof Error ? err.message : "Could not load saved poems.",
-    };
-  }
-}
-
-/**
- * Fetch the signed-in poet's own published verses directly from Supabase so
- * Profile -> My Verses is complete even before opening /feed.
- */
-export async function fetchMyPoems(
-  shayarUid: string,
-): Promise<{ poems: Poem[]; error: string | null }> {
-  if (!shayarUid) return { poems: [], error: null };
-  try {
-    return await queryPoemsWithFallback(
-      (q) => q.eq("shayar_uid", shayarUid).order("created_at", { ascending: false }).limit(100),
-      shayarUid,
-    );
-  } catch (err: unknown) {
-    return {
-      poems: [],
-      error: err instanceof Error ? err.message : "Could not load your verses.",
-    };
-  }
-}
-
-/**
- * Toggle like/daad on a poem in the database.
- * Real error propagation (Fixes RT-03).
- */
-export async function togglePoemLike(
-  poemId: string,
-  shayarUid: string,
-  isCurrentlyLiked: boolean,
-): Promise<{ success: boolean; error: string | null }> {
-  try {
-    if (isCurrentlyLiked) {
-      const { error } = await supabase
-        .from("poem_likes")
-        .delete()
-        .eq("poem_id", poemId)
-        .eq("shayar_uid", shayarUid);
-      if (error) return { success: false, error: error.message };
-      return { success: true, error: null };
-    } else {
-      const { error } = await supabase
-        .from("poem_likes")
-        .insert({ poem_id: poemId, shayar_uid: shayarUid });
-      if (error) return { success: false, error: error.message };
-      return { success: true, error: null };
-    }
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Could not toggle like.";
-    return { success: false, error: message };
-  }
-}
-
-/**
- * Toggle bookmark/basta saving for a poem in the database.
- * Real error propagation (Fixes RT-03).
- */
 export async function togglePoemBookmark(
   poemId: string,
-  shayarUid: string,
-  isCurrentlySaved: boolean,
-): Promise<{ success: boolean; error: string | null }> {
-  try {
-    if (isCurrentlySaved) {
-      const { error } = await supabase
-        .from("bookmarks")
-        .delete()
-        .eq("poem_id", poemId)
-        .eq("shayar_uid", shayarUid);
-      if (error) return { success: false, error: error.message };
-      return { success: true, error: null };
-    } else {
-      const { error } = await supabase
-        .from("bookmarks")
-        .insert({ poem_id: poemId, shayar_uid: shayarUid });
-      if (error) return { success: false, error: error.message };
-      return { success: true, error: null };
-    }
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Could not toggle bookmark.";
-    return { success: false, error: message };
-  }
+  _shayarUid: string,
+  currentlySaved: boolean,
+): Promise<{ success: boolean; saved: boolean; error: string | null }> {
+  const { data, error } = await apiFetch<{ saved?: boolean }>(
+    `/api/poems/${encodeURIComponent(poemId)}/bookmark`,
+    { method: "POST", auth: "required" },
+  );
+  if (error || !data) return { success: false, saved: currentlySaved, error };
+  return { success: true, saved: Boolean(data.saved), error: null };
 }
 
-/**
- * Add a comment/hashiya to a poem.
- * Real error propagation (Fixes RT-03).
- */
 export async function addPoemComment(
   poemId: string,
-  shayarUid: string,
+  _shayarUid: string,
   commentText: string,
-): Promise<{ success: boolean; commentId?: string | undefined; error: string | null }> {
-  const cleanComment = commentText.trim();
-  if (!cleanComment || cleanComment.length > 600) {
-    return { success: false, error: "Comment must be between 1 and 600 characters." };
+  _takhallus = "",
+): Promise<{
+  success: boolean;
+  commentId?: string;
+  comment: { id: string; by: string; text: string } | null;
+  error: string | null;
+}> {
+  const cleanText = commentText.trim();
+  if (!cleanText || cleanText.length > 600) {
+    return {
+      success: false,
+      comment: null,
+      error: "Comment must be between 1 and 600 characters.",
+    };
   }
 
-  try {
-    const { data, error } = await supabase
-      .from("comments")
-      .insert({
-        poem_id: poemId,
-        shayar_uid: shayarUid,
-        comment_text: cleanComment,
-      })
-      .select("id")
-      .single();
+  const { data, error } = await apiFetch<{
+    comment?: { id: string; by: string; text: string };
+  }>(`/api/poems/${encodeURIComponent(poemId)}/comments`, {
+    method: "POST",
+    auth: "required",
+    body: { commentText: cleanText },
+  });
 
-    if (error || !data) {
-      return { success: false, error: error?.message || "Failed to post comment." };
-    }
-    return { success: true, commentId: data.id, error: null };
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to post comment.";
-    return { success: false, error: message };
+  if (error || !data?.comment) {
+    return { success: false, comment: null, error: error || "Could not add comment." };
   }
+  return {
+    success: true,
+    commentId: data.comment.id,
+    comment: data.comment,
+    error: null,
+  };
 }
 
-/**
- * Delete a poem owned by the author.
- * Real error propagation (Fixes RT-03).
- */
 export async function deletePoem(
   poemId: string,
-  shayarUid: string,
+  _shayarUid: string,
 ): Promise<{ success: boolean; error: string | null }> {
-  try {
-    const { error } = await supabase
-      .from("poems")
-      .delete()
-      .eq("id", poemId)
-      .eq("shayar_uid", shayarUid);
-
-    if (error) {
-      return { success: false, error: error.message };
-    }
-    return { success: true, error: null };
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to delete poem.";
-    return { success: false, error: message };
-  }
+  const { error } = await apiFetch(`/api/poems/${encodeURIComponent(poemId)}`, {
+    method: "DELETE",
+    auth: "required",
+  });
+  return { success: !error, error };
 }
 
-/**
- * Delete a comment.
- * Real error propagation (Fixes RT-03).
- */
 export async function deletePoemComment(
   commentId: string,
-  shayarUid: string,
+  _shayarUid: string,
 ): Promise<{ success: boolean; error: string | null }> {
-  try {
-    const { error } = await supabase
-      .from("comments")
-      .delete()
-      .eq("id", commentId)
-      .eq("shayar_uid", shayarUid);
-
-    if (error) {
-      return { success: false, error: error.message };
-    }
-    return { success: true, error: null };
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to delete comment.";
-    return { success: false, error: message };
-  }
+  const { error } = await apiFetch(`/api/comments/${encodeURIComponent(commentId)}`, {
+    method: "DELETE",
+    auth: "required",
+  });
+  return { success: !error, error };
 }
 
-/**
- * Submit a content report to public.content_reports (Fixes RL-03).
- */
 export async function reportContent(
   payload: ReportContentPayload,
 ): Promise<{ success: boolean; error: string | null }> {
@@ -736,20 +313,14 @@ export async function reportContent(
     return { success: false, error: "Report reason must be between 3 and 500 characters." };
   }
 
-  try {
-    const { error } = await supabase.from("content_reports").insert({
-      target_type: payload.targetType,
-      target_id: payload.targetId,
+  const { error } = await apiFetch("/api/reports", {
+    method: "POST",
+    auth: "optional",
+    body: {
+      targetType: payload.targetType,
+      targetId: payload.targetId,
       reason: reasonClean,
-      status: "pending",
-    });
-
-    if (error) {
-      return { success: false, error: error.message };
-    }
-    return { success: true, error: null };
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to submit content report.";
-    return { success: false, error: message };
-  }
+    },
+  });
+  return { success: !error, error };
 }

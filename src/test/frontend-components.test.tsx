@@ -18,20 +18,17 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => mockNavigate,
 }));
 
-vi.mock("@/integrations/supabase/client", () => ({
-  supabase: {
-    auth: {
-      getSession: vi.fn().mockResolvedValue({ data: { session: null } }),
-      onAuthStateChange: vi.fn(() => ({
-        data: { subscription: { unsubscribe: vi.fn() } },
-      })),
-    },
-    rpc: vi.fn().mockResolvedValue({ data: [] }),
-    from: vi.fn(() => ({
-      select: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockResolvedValue({ data: [], count: 0 }),
-    })),
-  },
+vi.mock("@/lib/neon-client", () => ({
+  apiFetch: vi.fn().mockResolvedValue({ data: null, status: 503, error: "offline" }),
+  getNeonAuthUrl: () => "",
+  getApiBaseUrl: () => "",
+  getRoomsWsUrl: () => "",
+  getSession: vi.fn().mockResolvedValue(null),
+  getAuthJwt: vi.fn().mockResolvedValue(null),
+  onAuthStateChange: vi.fn(() => () => {}),
+  notifyAuthChange: vi.fn(),
+  clearJwtCache: vi.fn(),
+  neonAuthRequest: vi.fn(),
 }));
 
 describe("Frontend UI Components", () => {

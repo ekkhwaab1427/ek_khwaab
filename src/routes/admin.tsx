@@ -962,8 +962,8 @@ function AdminPage() {
           {reportsQuery.data?.migrationMissing ? (
             <p className="mt-3 rounded-xl border border-hairline bg-secondary/50 p-3 text-xs text-muted-foreground">
               Reports moderation unlocks once{" "}
-              <code className="font-mono text-ink">supabase/APPLY_IN_SUPABASE_SQL_EDITOR.sql</code>{" "}
-              is applied in Supabase.
+              <code className="font-mono text-ink">neon/001_schema.sql</code>{" "}
+              is applied in Neon Postgres.
             </p>
           ) : !reports.length ? (
             <p className="py-6 text-center text-xs text-muted-foreground">

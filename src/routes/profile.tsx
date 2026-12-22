@@ -162,7 +162,7 @@ function Profile() {
     }
     setPwdLoading(true);
     try {
-      const res = await updateVaultPassword(newPwd);
+      const res = await updateVaultPassword(newPwd, currentPwd);
       if (res.success) {
         setPwdChanged(true);
         setCurrentPwd("");
@@ -200,11 +200,11 @@ function Profile() {
         s.set({
           user: {
             ...u,
-            penName: trimmed,
+            penName: res.penName,
           },
-          poems: s.poems.map((p) => (p.takhallus === u.penName ? { ...p, takhallus: trimmed } : p)),
+          poems: s.poems.map((p) => (p.takhallus === u.penName ? { ...p, takhallus: res.penName } : p)),
         });
-        toast.success(`Public pen name changed to @${trimmed}`);
+        toast.success(`Public pen name changed to @${res.penName}`);
       } else {
         toast.error(res.error || "Failed to update pen name.");
       }

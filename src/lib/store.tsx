@@ -8,8 +8,8 @@ import {
   type ReactNode,
 } from "react";
 import { POEMS, isLivePoemId, type Poem, type Script } from "@/data/poems";
-import { supabase } from "@/integrations/supabase/client";
-import { resolveOrProvisionPoetProfile, type SupabaseAuthUserLike } from "@/lib/auth.service";
+import { apiFetch, getSession, onAuthStateChange, type NeonAuthUser } from "@/lib/neon-client";
+import { resolveOrProvisionPoetProfile } from "@/lib/auth.service";
 
 export type User = {
   penName: string;
@@ -25,9 +25,9 @@ export type Letter = {
   lines: string[];
   clue1: string;
   clue2: string;
-  answer?: string; // Optional/redacted on client for security
+  answer?: string;
   seal: "crimson" | "royal";
-  from?: string; // Hidden in sealed state for receiver
+  from?: string;
   isUnlocked?: boolean;
   remainingAttempts?: number;
 };
@@ -69,47 +69,27 @@ const STORAGE_KEY = "ek-khwaab-v2";
 const LEGACY_STORAGE_KEY = "ek-khawaab-v2";
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** The signed-in reader's real likes, bookmarks and published count. */
-async function loadMyInteractions(
-  poetId: string,
-): Promise<{ liked: string[]; saved: string[]; poemCount: number }> {
-  try {
-    const [likes, marks, mine] = await Promise.all([
-      supabase.from("poem_likes").select("poem_id").eq("shayar_uid", poetId),
-      supabase.from("bookmarks").select("poem_id").eq("shayar_uid", poetId),
-      supabase
-        .from("safe_poems_feed")
-        .select("id", { count: "exact", head: true })
-        .eq("shayar_uid", poetId),
-    ]);
-    const ids = (rows: { poem_id: string }[] | null) =>
-      (rows ?? []).map((r) => r.poem_id).filter((id): id is string => Boolean(id));
+async function loadMyInteractions(): Promise<{
+  liked: string[];
+  saved: string[];
+  poemCount: number;
+}> {
+  const { data, error } = await apiFetch<{
+    liked?: string[];
+    saved?: string[];
+    myPoemCount?: number;
+  }>("/api/me/interactions", { auth: "required" });
 
-    // The hardened view may not be deployed yet. The base table still gives an
-    // accurate published count for the rank badge.
-    let poemCount = mine.count ?? 0;
-    if (mine.error) {
-      const fallback = await supabase
-        .from("poems")
-        .select("id", { count: "exact", head: true })
-        .eq("shayar_uid", poetId);
-      poemCount = fallback.count ?? 0;
-    }
-
-    return {
-      liked: ids(likes.data as { poem_id: string }[] | null),
-      saved: ids(marks.data as { poem_id: string }[] | null),
-      poemCount,
-    };
-  } catch {
+  if (error || !data) {
     return { liked: [], saved: [], poemCount: 0 };
   }
+  return {
+    liked: Array.isArray(data.liked) ? data.liked : [],
+    saved: Array.isArray(data.saved) ? data.saved : [],
+    poemCount: Number(data.myPoemCount ?? 0),
+  };
 }
 
-/**
- * Remote ids replace stale live ids, while curated (non-UUID) ids stay local:
- * archive verses have no poem_likes/bookmarks row to read back.
- */
 function mergeInteractions(
   prev: State,
   remote: { liked: string[]; saved: string[]; poemCount: number },
@@ -125,17 +105,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [s, setS] = useState<State>(initial);
   const [ready, setReady] = useState(false);
 
-  // Load sanitized state on mount (with 7-day TTL check)
+  // Load sanitized preferences on mount (with 7-day TTL check)
   useEffect(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        // Enforce 7-day TTL
         if (parsed.expiresAt && Date.now() > parsed.expiresAt) {
           localStorage.removeItem(STORAGE_KEY);
         } else {
-          // Restore non-sensitive preferences
           setS((prev) => ({
             ...prev,
             script: parsed.script || prev.script,
@@ -145,7 +123,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               ? Math.max(0, parsed.myPoemCount)
               : prev.myPoemCount,
             studio: parsed.studio || null,
-            // User: strictly non-PII (penName + poetId only)
             user: parsed.user?.penName
               ? {
                   penName: parsed.user.penName,
@@ -162,11 +139,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setReady(true);
   }, []);
 
-  // Synchronize authenticated session state from Supabase Auth
+  // Synchronize authenticated session state from Neon Auth
   useEffect(() => {
     let mounted = true;
 
-    const syncSessionUser = async (authUser: SupabaseAuthUserLike) => {
+    const syncSessionUser = async (authUser: NeonAuthUser) => {
       const resolved = await resolveOrProvisionPoetProfile(authUser);
       if (!mounted) return;
 
@@ -192,24 +169,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         };
       });
 
-      const remote = await loadMyInteractions(resolved.poetId);
+      const remote = await loadMyInteractions();
       if (mounted) {
         setS((prev) => ({ ...prev, ...mergeInteractions(prev, remote) }));
       }
     };
 
-    // Check active session on mount
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    void getSession().then((session) => {
       if (!mounted || !session?.user) return;
       void syncSessionUser(session.user);
     });
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
+    const unsubscribe = onAuthStateChange((event, session) => {
+      if (event === "SIGNED_IN" || event === "USER_UPDATED") {
         if (!session?.user) return;
-        await syncSessionUser(session.user);
+        void syncSessionUser(session.user);
       } else if (event === "SIGNED_OUT") {
         if (mounted) {
           setS((prev) =>
@@ -223,12 +197,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     return () => {
       mounted = false;
-      subscription.unsubscribe();
+      unsubscribe();
     };
   }, []);
 
-  // Save sanitized preferences (NEVER save PII or the raw poems corpus to localStorage)
-  // Fixes PC-02 & RL-04
+  // Save sanitized preferences (NEVER save PII or raw corpus to localStorage)
   useEffect(() => {
     if (!ready) return;
     try {
@@ -238,7 +211,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         saved: s.saved,
         myPoemCount: s.myPoemCount,
         studio: s.studio,
-        // Zero PII: only save pseudonymous identifiers
         user: s.user
           ? {
               penName: s.user.penName,
@@ -254,12 +226,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [s.script, s.liked, s.saved, s.myPoemCount, s.studio, s.user, ready]);
 
-  // Memoized setter to prevent infinite render/fetch loops in consumers (Fixes RL-01)
   const set = useCallback<Ctx["set"]>((p) => {
     setS((prev) => ({ ...prev, ...(typeof p === "function" ? p(prev) : p) }));
   }, []);
 
-  // Memoized poem updater
   const updatePoem = useCallback<Ctx["updatePoem"]>((id, updates) => {
     setS((prev) => ({
       ...prev,
@@ -267,7 +237,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  // Action to clear all local browser data
   const clearLocalData = useCallback(() => {
     try {
       localStorage.removeItem(STORAGE_KEY);
@@ -278,7 +247,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setS(initial);
   }, []);
 
-  // Memoize Context value object to stabilize re-renders across route components
   const value = useMemo<Ctx>(
     () => ({
       ...s,
@@ -298,7 +266,6 @@ export const useStore = () => {
   return c;
 };
 
-// Cryptographically secure UID and Shayar ID generators (Fixes RL-06)
 export const uid = () => {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
     return crypto.randomUUID().slice(0, 8);

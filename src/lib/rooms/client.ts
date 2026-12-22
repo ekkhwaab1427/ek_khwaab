@@ -1,9 +1,4 @@
-// The ONLY file allowed to call `supabase.channel`.
-//
-// A Supabase channel is multiplexed over one WebSocket per client. Two
-// channels (presence + sync) cost one socket, not two. A socket is opened
-// only from useRoom, only after the room code and the quota probe succeed.
-import { supabase } from "@/integrations/supabase/client";
+import { getRoomsWsUrl } from "@/lib/neon-client";
 
 export type Role = "host" | "guest";
 
@@ -30,6 +25,7 @@ export type TrackMessage = { trackId: string; pos: number; playing: boolean };
 
 export type RoomHandlers = {
   uid: string;
+  token: string;
   onPresence: (state: Record<string, PresenceMeta[]>) => void;
   onJoin: (key: string, newPresences: PresenceMeta[]) => void;
   onLeave: (key: string) => void;
@@ -43,44 +39,91 @@ export type RoomHandlers = {
 };
 
 export function openRoom(code: string, handlers: RoomHandlers) {
-  const presence = supabase.channel(`room:${code}:presence`, {
-    config: { presence: { key: handlers.uid } },
+  const wsUrl = getRoomsWsUrl(code, handlers.token);
+  if (!wsUrl) {
+    queueMicrotask(() => handlers.onStatus("presence", "CHANNEL_ERROR"));
+    return {
+      track: (_state: PresenceMeta) => {},
+      send: (_event: string, _payload: unknown) => {},
+      close: () => {},
+    };
+  }
+
+  let closed = false;
+  let lastMeta: PresenceMeta | null = null;
+  const ws = new WebSocket(wsUrl);
+
+  ws.addEventListener("open", () => {
+    handlers.onStatus("presence", "SUBSCRIBED");
+    handlers.onStatus("sync", "SUBSCRIBED");
+    if (lastMeta) {
+      ws.send(JSON.stringify({ type: "track_presence", meta: lastMeta }));
+    }
   });
 
-  const sync = supabase.channel(`room:${code}:sync`, {
-    config: { broadcast: { self: false, ack: false } },
+  ws.addEventListener("message", (evt) => {
+    let msg: { type?: string; state?: unknown; key?: string; newPresences?: unknown; event?: string; payload?: unknown };
+    try {
+      msg = JSON.parse(String(evt.data));
+    } catch {
+      return;
+    }
+
+    if (msg.type === "presence_state" && msg.state && typeof msg.state === "object") {
+      handlers.onPresence(msg.state as Record<string, PresenceMeta[]>);
+    } else if (msg.type === "presence_join" && msg.key) {
+      handlers.onJoin(msg.key, (msg.newPresences as PresenceMeta[]) || []);
+    } else if (msg.type === "presence_leave" && msg.key) {
+      handlers.onLeave(msg.key);
+    } else if (msg.type === "broadcast") {
+      switch (msg.event) {
+        case "sync":
+          handlers.onSync(msg.payload as SyncMessage);
+          break;
+        case "ping":
+          handlers.onPing(msg.payload as { t: number });
+          break;
+        case "pong":
+          handlers.onPong(msg.payload as { pingT: number; hostT: number });
+          break;
+        case "request_state":
+          handlers.onRequestState();
+          break;
+        case "bye":
+          handlers.onBye();
+          break;
+        case "track":
+          handlers.onTrack(msg.payload as TrackMessage);
+          break;
+      }
+    }
   });
 
-  presence
-    .on("presence", { event: "sync" }, () => handlers.onPresence(presence.presenceState<PresenceMeta>()))
-    .on("presence", { event: "join" }, ({ key, newPresences }) =>
-      handlers.onJoin(key, newPresences as unknown as PresenceMeta[])
-    )
-    .on("presence", { event: "leave" }, ({ key }) => handlers.onLeave(key))
-    .subscribe((status) => handlers.onStatus("presence", status));
+  ws.addEventListener("error", () => {
+    if (!closed) handlers.onStatus("presence", "CHANNEL_ERROR");
+  });
 
-  sync
-    .on("broadcast", { event: "sync" }, ({ payload }) => handlers.onSync(payload as SyncMessage))
-    .on("broadcast", { event: "ping" }, ({ payload }) => handlers.onPing(payload as { t: number }))
-    .on("broadcast", { event: "pong" }, ({ payload }) =>
-      handlers.onPong(payload as { pingT: number; hostT: number })
-    )
-    .on("broadcast", { event: "request_state" }, () => handlers.onRequestState())
-    .on("broadcast", { event: "bye" }, () => handlers.onBye())
-    .on("broadcast", { event: "track" }, ({ payload }) =>
-      handlers.onTrack(payload as TrackMessage)
-    )
-    .subscribe((status) => handlers.onStatus("sync", status));
+  ws.addEventListener("close", () => {
+    if (!closed) handlers.onStatus("presence", "CLOSED");
+  });
 
   return {
-    presence,
-    sync,
-    track: (state: PresenceMeta) => presence.track(state as unknown as Record<string, unknown>),
-    send: (event: string, payload: unknown) =>
-      sync.send({ type: "broadcast", event, payload }),
+    track: (state: PresenceMeta) => {
+      lastMeta = state;
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "track_presence", meta: state }));
+      }
+    },
+    send: (event: string, payload: unknown) => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "broadcast", event, payload }));
+      }
+    },
     close: () => {
-      void supabase.removeChannel(sync);
-      void supabase.removeChannel(presence);
+      closed = true;
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        ws.close();
+      }
     },
   };
 }

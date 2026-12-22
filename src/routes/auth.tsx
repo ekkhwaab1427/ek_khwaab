@@ -14,7 +14,12 @@ import { useStore, randomPoetId, type User } from "@/lib/store";
 import {
   signUpWithVault,
   signInWithIdentifier,
+  signInWithGoogle,
+  completeOAuthSession,
+  verifyEmailOtp,
   sendPasswordResetEmail,
+  resetPasswordWithOtp,
+  resetPasswordWithToken,
   resendConfirmationEmail,
   updateVaultPassword,
 } from "@/lib/auth.service";
@@ -25,9 +30,19 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/auth")({
   validateSearch: (
     s: Record<string, unknown>
-  ): { mode: "signin" | "signup" | "reset"; confirmed?: boolean | undefined; next?: string | undefined } => ({
+  ): {
+    mode: "signin" | "signup" | "reset";
+    confirmed?: boolean | undefined;
+    oauth?: string | undefined;
+    oauth_error?: string | undefined;
+    token?: string | undefined;
+    next?: string | undefined;
+  } => ({
     mode: s["mode"] === "signin" ? ("signin" as const) : s["mode"] === "reset" ? ("reset" as const) : ("signup" as const),
     confirmed: s["confirmed"] === "true",
+    oauth: typeof s["oauth"] === "string" ? s["oauth"] : undefined,
+    oauth_error: typeof s["oauth_error"] === "string" ? s["oauth_error"] : undefined,
+    token: typeof s["token"] === "string" ? s["token"] : undefined,
     next:
       typeof s["next"] === "string" && s["next"].startsWith("/") && !s["next"].startsWith("//")
         ? s["next"]
@@ -117,8 +132,54 @@ function FieldError({ children }: { children?: string | undefined }) {
   );
 }
 
+function GoogleButton({
+  busy,
+  onClick,
+  text = "Continue with Google",
+}: {
+  busy: boolean;
+  onClick: () => void;
+  text?: string;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={onClick}
+      className={cn(
+        btnOutline,
+        "w-full justify-center gap-2.5 bg-background py-3 text-sm font-medium text-ink shadow-xs hover:bg-secondary",
+      )}
+    >
+      {busy ? (
+        <Loader2 className="size-4 animate-spin" />
+      ) : (
+        <svg className="size-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            fill="#4285F4"
+            d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+          />
+          <path
+            fill="#34A853"
+            d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+          />
+          <path
+            fill="#FBBC05"
+            d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+          />
+          <path
+            fill="#EA4335"
+            d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+          />
+        </svg>
+      )}
+      <span>{text}</span>
+    </button>
+  );
+}
+
 function Auth() {
-  const { mode, confirmed, next } = Route.useSearch();
+  const { mode, confirmed, oauth, oauth_error, token, next } = Route.useSearch();
   const { set } = useStore();
   const nav = useNavigate();
   const [step, setStep] = useState(1);
@@ -130,16 +191,20 @@ function Auth() {
   const [pen, setPen] = useState("");
   const [signin, setSignin] = useState({ email: "", password: "" });
   const [loading, setLoading] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [errors, setErrors] = useState<{
     email?: string;
     password?: string;
     signin?: string;
     pen?: string;
+    otp?: string;
     form?: string;
   }>({});
 
-  // Email Confirmation State
+  // Email Confirmation / OTP State
   const [pendingConfirmationEmail, setPendingConfirmationEmail] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState("");
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resending, setResending] = useState(false);
 
@@ -151,17 +216,37 @@ function Auth() {
   // Forgot password modal state
   const [forgotModal, setForgotModal] = useState(false);
   const [resetEmail, setResetEmail] = useState("");
+  const [resetOtp, setResetOtp] = useState("");
+  const [resetNewPwd, setResetNewPwd] = useState("");
   const [resetSent, setResetSent] = useState(false);
 
-  // Handle confirmed flag or recovery token in hash
+  // Handle Google OAuth redirect callback, confirmed flag, or recovery params
   useEffect(() => {
     if (confirmed) {
       toast.success("Email confirmed. You can sign in now.");
     }
-    if (typeof window !== "undefined" && window.location.hash.includes("type=recovery")) {
-      nav({ to: "/auth", search: { mode: "reset", ...(next ? { next } : {}) } });
+    if (oauth_error) {
+      setErrors({ signin: "Google sign-in was cancelled or failed. Please try again." });
     }
-  }, [confirmed, nav, next]);
+    if (oauth === "google") {
+      setGoogleBusy(true);
+      void completeOAuthSession()
+        .then((res) => {
+          if (res.user) {
+            set({ user: res.user });
+            toast.success(
+              res.isNewProfile
+                ? `Welcome via Google, @${res.user.penName}! You can rename your pen name in Profile.`
+                : `Welcome back, @${res.user.penName}`,
+            );
+            nav({ to: (next || "/feed") as never, replace: true });
+          } else if (res.error) {
+            setErrors({ signin: res.error });
+          }
+        })
+        .finally(() => setGoogleBusy(false));
+    }
+  }, [confirmed, oauth, oauth_error, nav, next, set]);
 
   // Resend cooldown timer
   useEffect(() => {
@@ -278,16 +363,47 @@ function Auth() {
     }
   };
 
+  const handleGoogleLogin = async () => {
+    setErrors({});
+    setGoogleBusy(true);
+    const res = await signInWithGoogle(next);
+    if (res.error) {
+      setGoogleBusy(false);
+      setErrors({ signin: res.error, form: res.error });
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingConfirmationEmail) return;
+    if (!otpCode.trim()) {
+      setErrors({ otp: "Enter the 6-digit verification code sent to your inbox." });
+      return;
+    }
+    setErrors({});
+    setVerifyingOtp(true);
+    try {
+      const res = await verifyEmailOtp(pendingConfirmationEmail, otpCode);
+      if (res.user) {
+        finish(res.user);
+        return;
+      }
+      setErrors({ otp: res.error || "Invalid or expired verification code." });
+    } finally {
+      setVerifyingOtp(false);
+    }
+  };
+
   const handleResendConfirmation = async () => {
     if (!pendingConfirmationEmail || resendCooldown > 0) return;
     setResending(true);
     try {
       const res = await resendConfirmationEmail(pendingConfirmationEmail);
       if (res.success) {
-        toast.success("A fresh confirmation link is on its way.");
+        toast.success("A fresh verification code is on its way.");
         setResendCooldown(60);
       } else {
-        toast.error(res.error || "Could not resend the confirmation email.");
+        toast.error(res.error || "Could not resend verification email.");
       }
     } finally {
       setResending(false);
@@ -307,11 +423,13 @@ function Auth() {
     setErrors({});
     setResetUpdating(true);
     try {
-      const res = await updateVaultPassword(newPassword);
+      const res = token
+        ? await resetPasswordWithToken(token, newPassword)
+        : await updateVaultPassword(newPassword);
       if (res.success) {
         toast.success("Password updated. Welcome back.");
         if (next) nav({ to: next as never, replace: true });
-        else nav({ to: "/feed" });
+        else nav({ to: "/auth", search: { mode: "signin" } });
       } else {
         setErrors({ password: res.error || "Could not update your password." });
       }
@@ -330,10 +448,39 @@ function Auth() {
     try {
       const res = await sendPasswordResetEmail(resetEmail.trim());
       if (!res.success) {
-        toast.error(res.error || "Could not send the reset email.");
+        toast.error(res.error || "Could not send the reset code.");
         return;
       }
       setResetSent(true);
+      toast.success("Verification code sent to your email.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCompleteOtpReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetOtp.trim()) {
+      toast.error("Enter the 6-digit code sent to your email.");
+      return;
+    }
+    if (resetNewPwd.length < 6) {
+      toast.error("New password must be at least 6 characters.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await resetPasswordWithOtp(resetEmail, resetOtp, resetNewPwd);
+      if (!res.success) {
+        toast.error(res.error || "Password reset failed.");
+        return;
+      }
+      toast.success("Password reset complete! You can sign in now.");
+      setForgotModal(false);
+      setResetSent(false);
+      setResetOtp("");
+      setResetNewPwd("");
+      setSignin({ email: resetEmail, password: "" });
     } finally {
       setLoading(false);
     }
@@ -411,46 +558,70 @@ function Auth() {
                 <Mail className="size-8" />
               </div>
               <div>
-                <h1 className="text-2xl font-semibold text-ink sm:text-3xl">Check your email</h1>
-                <p className="mt-2 text-xs text-muted-foreground sm:text-sm">We sent a confirmation link to:</p>
+                <h1 className="text-2xl font-semibold text-ink sm:text-3xl">Verify your email</h1>
+                <p className="mt-2 text-xs text-muted-foreground sm:text-sm">
+                  We sent a 6-digit verification code to:
+                </p>
                 <p className="mt-1 font-mono text-sm font-semibold text-royal sm:text-base">
                   {pendingConfirmationEmail}
                 </p>
               </div>
-              <div className="rounded-2xl border border-royal/20 bg-wash/60 p-4 text-left text-xs leading-relaxed text-muted-foreground">
-                <p className="mb-1 font-semibold text-wash-foreground">What to do next</p>
-                <ol className="list-inside list-decimal space-y-1">
-                  <li>Open your inbox (check Spam or Updates too).</li>
-                  <li>Click the confirmation link.</li>
-                  <li>You'll come back here, signed in.</li>
-                </ol>
-                <p className="mt-2 text-[11px] leading-relaxed text-subtle">
-                  Confirmation mail can take a minute. Supabase allows only a few auth emails
-                  per hour; if nothing arrives, wait an hour before resending.
-                </p>
-              </div>
-              <div className="space-y-3 pt-2">
+              <form onSubmit={handleVerifyOtp} className="space-y-4 text-left">
+                <div>
+                  <label className={label} htmlFor="otp-code">
+                    Verification code (OTP)
+                  </label>
+                  <input
+                    id="otp-code"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={10}
+                    placeholder="Enter 6-digit code"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                    className={cn(input, "text-center font-mono text-lg tracking-widest")}
+                  />
+                  <FieldError>{errors.otp}</FieldError>
+                </div>
                 <button
+                  disabled={verifyingOtp}
+                  type="submit"
+                  className={cn(btnPrimary, "w-full py-3 text-xs sm:text-sm")}
+                >
+                  {verifyingOtp ? (
+                    <span className="flex items-center justify-center gap-2">
+                      <Loader2 className="size-4 animate-spin" /> Verifying...
+                    </span>
+                  ) : (
+                    "Verify & Enter Ek Khwaab →"
+                  )}
+                </button>
+              </form>
+              <div className="space-y-3 pt-1">
+                <button
+                  type="button"
                   disabled={resending || resendCooldown > 0}
                   onClick={handleResendConfirmation}
-                  className={cn(btnOutline, "w-full py-3 text-xs sm:text-sm")}
+                  className={cn(btnOutline, "w-full py-2.5 text-xs sm:text-sm")}
                 >
                   {resending ? (
                     <span className="flex items-center justify-center gap-2">
                       <Loader2 className="size-4 animate-spin" /> Sending...
                     </span>
                   ) : resendCooldown > 0 ? (
-                    `Resend Email (${resendCooldown}s)`
+                    `Resend Code (${resendCooldown}s)`
                   ) : (
-                    "Resend Confirmation Email"
+                    "Resend Verification Code"
                   )}
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     setPendingConfirmationEmail(null);
+                    setOtpCode("");
                     nav({ to: "/auth", search: { mode: "signin", ...(next ? { next } : {}) } });
                   }}
-                  className={cn(btnPrimary, "w-full py-3 text-xs sm:text-sm")}
+                  className="text-xs font-semibold text-royal hover:underline"
                 >
                   Back to Sign In
                 </button>
@@ -486,8 +657,22 @@ function Auth() {
                   <div>
                     <h1 className="text-2xl font-semibold text-ink sm:text-3xl">Welcome back</h1>
                     <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-                      Sign in with the email you used to create your account.
+                      Sign in with Google or the email you used to create your account.
                     </p>
+                  </div>
+
+                  <GoogleButton
+                    busy={googleBusy}
+                    onClick={() => void handleGoogleLogin()}
+                    text="Continue with Google"
+                  />
+
+                  <div className="relative flex items-center py-1">
+                    <div className="flex-grow border-t border-hairline" />
+                    <span className="mx-3 shrink-0 font-mono text-[11px] uppercase tracking-wider text-subtle">
+                      or email
+                    </span>
+                    <div className="flex-grow border-t border-hairline" />
                   </div>
 
                   <div>
@@ -571,8 +756,22 @@ function Auth() {
                     </span>
                     <h1 className="mt-3 text-2xl font-semibold text-ink sm:text-3xl">Create your account</h1>
                     <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-                      Two fields now, a pen name next. That's it.
+                      Use Google in one click, or pick your own email & pen name.
                     </p>
+                  </div>
+
+                  <GoogleButton
+                    busy={googleBusy}
+                    onClick={() => void handleGoogleLogin()}
+                    text="Continue with Google"
+                  />
+
+                  <div className="relative flex items-center py-1">
+                    <div className="flex-grow border-t border-hairline" />
+                    <span className="mx-3 shrink-0 font-mono text-[11px] uppercase tracking-wider text-subtle">
+                      or sign up with email
+                    </span>
+                    <div className="flex-grow border-t border-hairline" />
                   </div>
 
                   <div className="rounded-2xl border border-royal/20 bg-wash/60 p-4 text-sm text-wash-foreground">
@@ -813,19 +1012,49 @@ function Auth() {
         description="Enter your account email and we'll send you a secure reset link."
       >
         {resetSent ? (
-          <div className="space-y-4">
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+          <form onSubmit={handleCompleteOtpReset} className="space-y-4">
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-800">
               <p className="flex items-center gap-2 font-semibold">
-                <CheckCircle2 className="size-4" /> Reset link sent
-              </p>
-              <p className="mt-1 text-xs">
-                Instructions are on their way to <b>{resetEmail}</b>. Open the link to choose a new password.
+                <CheckCircle2 className="size-4" /> Code sent to {resetEmail}
               </p>
             </div>
-            <button type="button" onClick={() => setForgotModal(false)} className={cn(btnPrimary, "w-full py-3")}>
-              Back to Sign In
-            </button>
-          </div>
+            <div>
+              <label className={label} htmlFor="reset-otp">
+                6-digit verification code
+              </label>
+              <input
+                id="reset-otp"
+                required
+                inputMode="numeric"
+                value={resetOtp}
+                onChange={(e) => setResetOtp(e.target.value)}
+                placeholder="Enter code from email"
+                className={cn(input, "text-center font-mono tracking-widest")}
+              />
+            </div>
+            <div>
+              <label className={label} htmlFor="reset-new-pwd">
+                New password
+              </label>
+              <input
+                id="reset-new-pwd"
+                type="password"
+                required
+                value={resetNewPwd}
+                onChange={(e) => setResetNewPwd(e.target.value)}
+                placeholder="At least 6 characters"
+                className={input}
+              />
+            </div>
+            <div className="flex gap-2 pt-1">
+              <button type="button" onClick={() => setForgotModal(false)} className={cn(btnOutline, "flex-1 py-2.5")}>
+                Cancel
+              </button>
+              <button type="submit" disabled={loading} className={cn(btnPrimary, "flex-1 py-2.5")}>
+                {loading ? <Loader2 className="size-4 animate-spin" /> : "Set New Password"}
+              </button>
+            </div>
+          </form>
         ) : (
           <form onSubmit={handleSendReset} className="space-y-4">
             <div>

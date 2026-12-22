@@ -6,6 +6,9 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import dotenv from "dotenv";
 import { createAiPipeline } from "./lib/ai-pipeline.mjs";
+import { createApiRouter } from "./lib/api-routes.mjs";
+import { closeDb, hasDb, pingDb, query } from "./lib/db.mjs";
+import { attachRoomsWebSocket } from "./lib/rooms-ws.mjs";
 import { MOCK_POEM } from "./fixtures/mock-poem.mjs";
 
 dotenv.config();
@@ -110,7 +113,7 @@ app.use(
       if (ALLOWED_ORIGINS.has(origin)) return callback(null, true);
       return callback(new Error(`CORS blocked for origin: ${origin}`));
     },
-    methods: ["GET", "POST", "OPTIONS"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id", "CF-Turnstile-Response"],
     exposedHeaders: ["X-Request-Id", "X-Cache", "X-Degraded", "Retry-After"],
     credentials: true,
@@ -128,7 +131,7 @@ const limiterBase = {
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: clientKey,
-  validate: { keyGeneratorIpFallback: false },
+  validate: false,
 };
 
 const aiRateLimiter = rateLimit({
@@ -462,44 +465,27 @@ function loadSeoManifest() {
 const SEO_MANIFEST = loadSeoManifest();
 const AI_ATTRIBUTION = SEO_MANIFEST.attribution || SEO_FALLBACK.attribution;
 
-const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
-const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || "";
-const SUPABASE_ENABLED = Boolean(SUPABASE_URL && SUPABASE_KEY);
-
 const LIVE_POEM_CACHE_MS = Number(process.env.SEO_LIVE_CACHE_MS ?? 5 * 60 * 1000);
 let livePoemCache = { at: 0, rows: [] };
 
 async function fetchLivePoems() {
-  if (!SUPABASE_ENABLED || process.env.SEO_LIVE_POEMS === "0") return [];
+  if (!hasDb() || process.env.SEO_LIVE_POEMS === "0") return [];
   const fresh = Date.now() - livePoemCache.at < LIVE_POEM_CACHE_MS;
   if (fresh && livePoemCache.rows.length > 0) return livePoemCache.rows;
 
-  const qs = new URLSearchParams({
-    select: "id,created_at,hinglish_text,mood_tag,format_type",
-    order: "created_at.desc",
-    limit: "1000",
-  });
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
   try {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/safe_poems_feed?${qs}`, {
-      headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
-        Accept: "application/json",
-      },
-      signal: controller.signal,
-    });
-    if (!r.ok) throw new Error(`supabase_${r.status}`);
-    const rows = await r.json();
+    const { rows } = await query(
+      `SELECT id, created_at, hinglish_text, mood_tag, format_type
+         FROM public.safe_poems_feed
+        ORDER BY created_at DESC
+        LIMIT 1000`,
+    );
     const safe = Array.isArray(rows) ? rows.filter((row) => row && typeof row.id === "string") : [];
     livePoemCache = { at: Date.now(), rows: safe };
     return safe;
   } catch (error) {
     console.warn("[Ek Khwaab API] live poem fetch failed:", error.message);
     return livePoemCache.rows;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -567,7 +553,7 @@ async function buildDynamicSitemap() {
   }
 
   xml += "</urlset>\n";
-  return { xml, liveCount, source: liveCount > 0 ? "supabase" : "static" };
+  return { xml, liveCount, source: liveCount > 0 ? "neon" : "static" };
 }
 
 // ------------------------------------------------------------------
@@ -586,12 +572,15 @@ app.get("/health", (req, res) => {
   });
 });
 
-// Readiness: the service is up but cannot serve AI without a key.
-app.get("/ready", (req, res) => {
-  const ready = Boolean(process.env.GROQ_API_KEY);
+// Readiness: the service is up, check Groq key + Neon DB pool.
+app.get("/ready", async (_req, res) => {
+  const hasKey = Boolean(process.env.GROQ_API_KEY);
+  const db = await pingDb();
+  const ready = hasKey && (!hasDb() || db.ok);
   res.status(ready ? 200 : 503).json({
     ready,
-    reason: ready ? null : "groq_key_missing",
+    reason: !hasKey ? "groq_key_missing" : db.ok ? null : db.reason,
+    database: db.ok ? "neon_connected" : db.reason,
     turnstile: TURNSTILE_ENFORCE ? "enforced" : "off",
   });
 });
@@ -622,7 +611,7 @@ app.get("/api/seo/platform-manifest", (_req, res) => {
     service: {
       name: "ek-khwaab-api",
       version: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? "dev",
-      livePoems: SUPABASE_ENABLED && process.env.SEO_LIVE_POEMS !== "0",
+      livePoems: hasDb() && process.env.SEO_LIVE_POEMS !== "0",
     },
     endpoints: {
       manifest: "https://api.ekkhwaab.in/api/seo/platform-manifest",
@@ -653,6 +642,11 @@ app.get("/api/seo/sitemap-dynamic.xml", async (_req, res) => {
     });
   }
 });
+
+// ------------------------------------------------------------------
+// 10.0.5 CORE PLATFORM REST API (Neon Auth + Pooled Postgres)
+// ------------------------------------------------------------------
+app.use("/api", createApiRouter({ clientKey }));
 
 // ------------------------------------------------------------------
 // 10.1 MOCK ROUTE (staging only, required by the k6 suite)
@@ -844,10 +838,15 @@ const server = app.listen(PORT, () => {
   console.log(`[Ek Khwaab API] Allowed Origins: ${Array.from(ALLOWED_ORIGINS).join(", ")}`);
   console.log(`[Ek Khwaab API] Turnstile: ${TURNSTILE_ENFORCE ? "enforced" : "off"}`);
   console.log(`[Ek Khwaab API] Mock AI: ${ALLOW_MOCK ? "enabled" : "disabled"}`);
+  console.log(`[Ek Khwaab API] Neon DB: ${hasDb() ? "configured" : "not configured"}`);
 });
+
+const roomsWs = attachRoomsWebSocket(server, { allowedOrigins: ALLOWED_ORIGINS });
 
 function shutdown(signal) {
   console.log(`[Ek Khwaab API] ${signal} received, draining connections...`);
+  roomsWs.close();
+  void closeDb();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(1), 10_000).unref();
 }

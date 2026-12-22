@@ -17,17 +17,24 @@ import {
 } from "@/lib/feed-cache";
 import { POEMS, type Poem } from "@/data/poems";
 
-const mockRpc = vi.fn();
+const mockApiFetch = vi.fn();
 
-vi.mock("@/integrations/supabase/client", () => ({
-  supabase: {
-    rpc: (...args: unknown[]) => mockRpc(...args),
-  },
+vi.mock("@/lib/neon-client", () => ({
+  apiFetch: (...args: unknown[]) => mockApiFetch(...args),
+  getNeonAuthUrl: () => "https://example.neonauth.test/neondb/auth",
+  getApiBaseUrl: () => "https://api.example.test",
+  getRoomsWsUrl: () => "",
+  getSession: vi.fn().mockResolvedValue(null),
+  getAuthJwt: vi.fn().mockResolvedValue(null),
+  onAuthStateChange: vi.fn(() => () => {}),
+  notifyAuthChange: vi.fn(),
+  clearJwtCache: vi.fn(),
+  neonAuthRequest: vi.fn(),
 }));
 
 describe("feed-cache unit & QueryClient integration", () => {
   beforeEach(() => {
-    mockRpc.mockReset();
+    mockApiFetch.mockReset();
   });
 
   describe("cursor codec", () => {
@@ -143,8 +150,8 @@ describe("feed-cache unit & QueryClient integration", () => {
   });
 
   describe("fetchFeedPage()", () => {
-    it("paginates using PAGE_SIZE + 1 lookahead and emits nextCursor", async () => {
-      const rows: FeedRow[] = Array.from({ length: 21 }, (_, i) => ({
+    it("paginates via /api/feed and emits nextCursor", async () => {
+      const rows: FeedRow[] = Array.from({ length: 20 }, (_, i) => ({
         id: `id-${i}`,
         shayar_uid: `#EK-${1000 + i}`,
         takhallus: `Poet${i}`,
@@ -161,25 +168,30 @@ describe("feed-cache unit & QueryClient integration", () => {
         is_owner: false,
         recent_comments: null,
       }));
-      mockRpc.mockResolvedValueOnce({ data: rows, error: null });
+      const nextCursor = encodeCursor({
+        createdAt: rows[19]!.created_at,
+        id: "id-19",
+      });
+      mockApiFetch.mockResolvedValueOnce({
+        data: { poems: rows, nextCursor },
+        status: 200,
+        error: null,
+      });
 
       const page = await fetchFeedPage(null);
       expect(page.error).toBeNull();
       expect(page.poems).toHaveLength(20);
-      expect(page.nextCursor).toEqual({
-        createdAt: rows[19]!.created_at,
-        id: "id-19",
-      });
+      expect(page.nextCursor).toBe(nextCursor);
     });
 
-    it("falls back to curated POEMS on first-page RPC error and returns empty on later pages", async () => {
-      mockRpc.mockResolvedValueOnce({ data: null, error: { message: "network down" } });
+    it("falls back to curated POEMS on first-page API error and returns empty on later pages", async () => {
+      mockApiFetch.mockResolvedValueOnce({ data: null, status: 503, error: "network down" });
       const first = await fetchFeedPage(null);
       expect(first.error).toBe("network down");
       expect(first.poems).toEqual(POEMS);
       expect(first.nextCursor).toBeNull();
 
-      mockRpc.mockResolvedValueOnce({ data: null, error: { message: "timeout" } });
+      mockApiFetch.mockResolvedValueOnce({ data: null, status: 504, error: "timeout" });
       const next = await fetchFeedPage({ createdAt: "2026-11-26T00:00:00Z", id: "id-19" });
       expect(next.error).toBe("timeout");
       expect(next.poems).toEqual([]);

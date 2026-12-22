@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import type { Script, TranslationStatus, Poem } from "@/data/poems";
-import { supabase } from "@/integrations/supabase/client";
+import { isLivePoemId, type Script, type TranslationStatus, type Poem } from "@/data/poems";
+import { apiFetch } from "@/lib/neon-client";
 import { checkRateLimit } from "./rate-limiter";
 import { sanitizePromptInput } from "./groq.service";
 
@@ -550,20 +550,17 @@ export async function triggerAutoTranslation(
         onUpdate(updates);
       }
 
-      // 2. Persist to Supabase if connected
-      try {
-        await supabase
-          .from("poems")
-          .update({
-            hinglish_text: hinglish.join("\n"),
-            hindi_text: hindi.join("\n"),
-            urdu_text: urdu.join("\n"),
-            english_translation: english.join("\n"),
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", poemId);
-      } catch (dbErr) {
-        // Safe to ignore if running with local seeds or offline
+      // 2. Persist updated multi-script translations when poem is stored in Neon DB
+      if (isLivePoemId(poemId)) {
+        try {
+          await apiFetch(`/api/poems/${encodeURIComponent(poemId)}/translations`, {
+            method: "PATCH",
+            auth: "optional",
+            body: { hinglish, hindi, urdu, english },
+          });
+        } catch {
+          // Safe to ignore if offline or visitor lacks write permission
+        }
       }
     } else {
       if (onUpdate) {

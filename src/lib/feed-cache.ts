@@ -1,58 +1,58 @@
 import {
-  useInfiniteQuery,
   keepPreviousData,
+  useInfiniteQuery,
   type InfiniteData,
   type QueryClient,
 } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
-import { POEMS, type Poem, type Script } from "@/data/poems";
+import { POEMS, type Poem, type TranslationStatus } from "@/data/poems";
+import { apiFetch } from "@/lib/neon-client";
 import { detectScript } from "./translation.service";
 
-export type FeedCursor = { createdAt: string; id: string };
+export const PAGE_SIZE = 20;
+export type FeedCursor = string | { createdAt: string; id: string };
 export type FeedPage = { poems: Poem[]; nextCursor: FeedCursor | null; error: string | null };
 
-const PAGE_SIZE = 20;
-
 /**
- * Admin-published poems carry this marker in `seed_words`, so the feed can
- * lift them above the chronological stream without a schema migration.
- * The database migration adds a real `priority` column for future use; this
- * marker keeps the current production project working today.
+ * Editorial pin marker stored inside seed_words so pinned verses appear
+ * prominently alongside database is_featured rows.
  */
 export const FEATURED_MARKER = "__ek_featured";
 export const FEATURED_TAG = `#${FEATURED_MARKER}`;
 
 export function isFeaturedPoem(poem: Pick<Poem, "tags">): boolean {
-  const tags = poem.tags ?? [];
-  return (
-    tags.includes(FEATURED_TAG) || tags.includes(FEATURED_MARKER) || tags.includes("#featured")
+  return (poem.tags ?? []).some(
+    (tag) => tag === FEATURED_TAG || tag === FEATURED_MARKER || tag.toLowerCase() === "#featured",
   );
 }
 
-/* ------------------------------ cursor codec ----------------------------- */
-// base64url so the cursor survives a URL and a React key without escaping.
-export function encodeCursor(c: FeedCursor): string {
-  const b64 = btoa(JSON.stringify(c));
-  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+export function encodeCursor(c: { createdAt: string; id: string }): string {
+  const json = JSON.stringify(c);
+  const bytes = new TextEncoder().encode(json);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
-export function decodeCursor(s: string): FeedCursor | null {
+export function decodeCursor(s: string): { createdAt: string; id: string } | null {
   try {
-    const b64 = s.replace(/-/g, "+").replace(/_/g, "/");
-    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
-    const parsed = JSON.parse(atob(padded));
-    if (typeof parsed?.createdAt !== "string" || typeof parsed?.id !== "string") return null;
-    return parsed;
+    const pad = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
+    const bin = atob(pad);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const p = JSON.parse(new TextDecoder().decode(bytes)) as { createdAt?: unknown; id?: unknown };
+    if (typeof p.createdAt === "string" && typeof p.id === "string") {
+      return { createdAt: p.createdAt, id: p.id };
+    }
   } catch {
-    return null;
+    // Malformed URL/cursor parameters return null.
   }
+  return null;
 }
 
-/* -------------------------------- row type ------------------------------- */
 export type FeedRow = {
   id: string;
   shayar_uid: string;
-  takhallus: string | null;
+  takhallus?: string | null;
   hinglish_text: string | null;
   hindi_text: string | null;
   urdu_text: string | null;
@@ -61,66 +61,62 @@ export type FeedRow = {
   format_type: string | null;
   seed_words: string[] | null;
   is_gumnaam: boolean;
-  daad_count: number;
+  daad_count: number | null;
   created_at: string;
-  /** Present after the admin migration; optional so the base table still works. */
+  is_owner?: boolean;
   is_featured?: boolean | null;
   priority?: number | null;
-  is_owner: boolean;
-  recent_comments:
-    { id: string; comment_text: string; created_at: string; takhallus: string | null }[] | null;
+  recent_comments?:
+    | { id: string; comment_text: string; created_at: string; takhallus: string | null }[]
+    | null;
 };
 
 export type DirectPoemRow = Omit<FeedRow, "takhallus" | "is_owner" | "recent_comments">;
 
-type DirectCommentRow = {
-  id: string;
-  poem_id: string;
-  shayar_uid: string;
-  comment_text: string;
-  created_at: string;
-};
-
-const lines = (v: string | null) => (v ? v.split("\n").filter((l) => l.length > 0) : []);
+const splitLines = (s: string | null | undefined): string[] =>
+  s ? s.split("\n").filter(Boolean) : [];
 
 export function toPoem(row: FeedRow): Poem {
-  const hinglish = lines(row.hinglish_text);
-  const hindi = lines(row.hindi_text);
-  const urdu = lines(row.urdu_text);
-  const english = lines(row.english_translation);
-  const source = detectScript(row.hinglish_text || row.hindi_text || row.urdu_text || "");
+  const hinglish = splitLines(row.hinglish_text);
+  const hindi = splitLines(row.hindi_text);
+  const urdu = splitLines(row.urdu_text);
+  const english = splitLines(row.english_translation);
+  const raw = hinglish.join("\n") || hindi.join("\n") || urdu.join("\n");
+  const src = detectScript(raw);
 
-  const seedWords = row.seed_words ?? [];
-  const markerFeatured = seedWords.includes(FEATURED_MARKER);
-  const displaySeeds = seedWords.filter((word) => word !== FEATURED_MARKER);
-  const tagSource = displaySeeds.length
-    ? displaySeeds.map((w) => (w.startsWith("#") ? w : `#${w}`))
+  const rawSeeds = Array.isArray(row.seed_words) ? row.seed_words : [];
+  const markerFeatured = rawSeeds.includes(FEATURED_MARKER);
+  const visibleSeeds = rawSeeds.filter((w) => w && w !== FEATURED_MARKER);
+  const baseTags = visibleSeeds.length
+    ? visibleSeeds.map((w) => (w.startsWith("#") ? w : `#${w}`))
     : [`#${(row.mood_tag || "Shayari").replace(/\s+/g, "")}`];
+  const tags =
+    (row.is_featured || markerFeatured) && !baseTags.includes("#featured")
+      ? ["#featured", ...baseTags]
+      : baseTags;
 
-  if ((row.is_featured || markerFeatured) && !tagSource.includes("#featured")) {
-    tagSource.unshift("#featured");
-  }
+  const done = (present: boolean): TranslationStatus => (present ? "completed" : "pending");
 
   return {
     id: row.id,
-    takhallus: row.takhallus || "Gumnaam_Shayar",
-    shayarUid: row.shayar_uid,
+    takhallus: row.is_gumnaam ? "Gumnaam_Shayar" : row.takhallus || "Gumnaam_Shayar",
+    ...(row.is_gumnaam ? {} : { shayarUid: row.shayar_uid }),
     isOwner: Boolean(row.is_owner),
-    format: row.format_type || "Sher",
     mood: row.mood_tag || "Unspoken Love",
+    format: (row.format_type || "Sher") as Poem["format"],
     style: "Modern",
     paper: "kora",
     hinglish,
     hindi,
     urdu,
     english,
-    sourceLanguage: source,
+    sourceLanguage: src,
     translationStatus: {
-      hinglish: hinglish.length ? "completed" : "pending",
-      hindi: hindi.length ? "completed" : "pending",
-      urdu: urdu.length ? "completed" : "pending",
-      english: english.length ? "completed" : "pending",
-    } as Record<Script, "completed" | "pending">,
+      hinglish: src === "hinglish" || Boolean(row.hinglish_text) ? "completed" : "pending",
+      hindi: done(Boolean(row.hindi_text)),
+      urdu: done(Boolean(row.urdu_text)),
+      english: done(Boolean(row.english_translation)),
+    },
     daad: row.daad_count ?? 0,
     muqarrar: 0,
     hashiya: (row.recent_comments ?? []).map((c) => ({
@@ -128,7 +124,7 @@ export function toPoem(row: FeedRow): Poem {
       by: c.takhallus || "Reader",
       text: c.comment_text,
     })),
-    tags: tagSource,
+    tags,
   };
 }
 
@@ -142,7 +138,7 @@ export function poemContentKey(
   return sample.toLowerCase().replace(/\s+/g, " ").trim().slice(0, 80);
 }
 
-/** Featured/admin poems first, then the natural chronological order. */
+/** Featured/admin poems first, then natural chronological order. */
 function sortFeed(poems: Poem[]): Poem[] {
   return poems
     .map((poem, index) => ({ poem, index }))
@@ -172,286 +168,48 @@ export function mergeSeeds(poems: Poem[]): Poem[] {
   return sortFeed([...unique, ...extraSeeds]);
 }
 
-/* --------------------------- direct table fallback ------------------------ */
-// Production currently has the base `poems` table but not the hardened
-// `safe_poems_feed` view or `get_feed_page` RPC. Reading the base table (or the
-// view when it exists) means a freshly published poem appears immediately
-// instead of the app silently falling back to the bundled seed corpus.
-let directSource: "view" | "table" | null = null;
-let rpcUnavailable = false;
+export async function fetchFeedPage(
+  cursor: FeedCursor | null,
+): Promise<FeedPage> {
+  const cursorStr =
+    typeof cursor === "string"
+      ? cursor
+      : cursor
+        ? encodeCursor(cursor)
+        : "";
 
-/**
- * Resolve pen names and the latest comments for rows read from the base table
- * or the view. Names are always looked up by `shayar_uid`, never by
- * `auth_user_id`, so the hardened schema and the legacy one share one path.
- */
-export async function hydrateDirectRows(
-  pageRows: DirectPoemRow[],
-  viewerUid?: string,
-): Promise<Poem[]> {
-  const authorNames = new Map<string, string>();
-  const poemIds = pageRows.map((row) => row.id);
-  const uids = Array.from(
-    new Set(pageRows.filter((row) => !row.is_gumnaam).map((row) => row.shayar_uid)),
+  const qs = new URLSearchParams({ limit: String(PAGE_SIZE) });
+  if (cursorStr) qs.set("cursor", cursorStr);
+
+  const { data, error } = await apiFetch<{ poems?: FeedRow[]; nextCursor?: string | null }>(
+    `/api/feed?${qs.toString()}`,
+    { auth: "optional" },
   );
 
-  if (uids.length > 0) {
-    try {
-      const { data: profiles } = await supabase
-        .from("public_shayars")
-        .select("shayar_uid,takhallus")
-        .in("shayar_uid", uids);
-      for (const profile of (profiles ?? []) as { shayar_uid: string; takhallus: string }[]) {
-        authorNames.set(profile.shayar_uid, profile.takhallus);
-      }
-    } catch {
-      // A missing profile join must not hide the poem itself.
-    }
-  }
-
-  // Attach the latest three comments per poem. The hardened schema exposes
-  // comments through the RPC, so this is best-effort for the base-table path.
-  const commentsByPoem = new Map<string, NonNullable<FeedRow["recent_comments"]>>();
-  if (poemIds.length > 0) {
-    try {
-      const { data: comments } = await supabase
-        .from("comments")
-        .select("id,poem_id,shayar_uid,comment_text,created_at")
-        .in("poem_id", poemIds)
-        .order("created_at", { ascending: false });
-
-      const commentRows = (comments ?? []) as DirectCommentRow[];
-      const missingUids = Array.from(
-        new Set(commentRows.map((c) => c.shayar_uid).filter((uid) => uid && !authorNames.has(uid))),
-      );
-      if (missingUids.length > 0) {
-        const { data: profiles } = await supabase
-          .from("public_shayars")
-          .select("shayar_uid,takhallus")
-          .in("shayar_uid", missingUids);
-        for (const profile of (profiles ?? []) as {
-          shayar_uid: string;
-          takhallus: string;
-        }[]) {
-          authorNames.set(profile.shayar_uid, profile.takhallus);
-        }
-      }
-
-      for (const comment of commentRows) {
-        const list = commentsByPoem.get(comment.poem_id) ?? [];
-        if (list.length >= 3) continue;
-        list.push({
-          id: comment.id,
-          comment_text: comment.comment_text,
-          created_at: comment.created_at,
-          takhallus: authorNames.get(comment.shayar_uid) ?? null,
-        });
-        commentsByPoem.set(comment.poem_id, list);
-      }
-    } catch {
-      // Comments are decorative; never fail the feed because of them.
-    }
-  }
-
-  const feedRows: FeedRow[] = pageRows.map((row) => ({
-    ...row,
-    shayar_uid: row.is_gumnaam ? "EK-GUMNAAM" : row.shayar_uid,
-    takhallus: row.is_gumnaam ? "Gumnaam_Shayar" : (authorNames.get(row.shayar_uid) ?? null),
-    is_owner: Boolean(
-      viewerUid && viewerUid !== "anon" && !row.is_gumnaam && row.shayar_uid === viewerUid,
-    ),
-    recent_comments: commentsByPoem.get(row.id) ?? null,
-  }));
-
-  return feedRows.map(toPoem);
-}
-
-/**
- * Admin-pinned poems must stay above the stream even when they are older than
- * the first chronological page. The marker in `seed_words` works before the
- * admin migration; `is_featured` takes over after it is applied.
- */
-async function fetchPinnedPoems(viewerUid?: string): Promise<Poem[]> {
-  if (typeof supabase.from !== "function") return [];
-
-  try {
-    if (directSource !== "table") {
-      const viewRes = await supabase
-        .from("safe_poems_feed")
-        .select("*")
-        .contains("seed_words", [FEATURED_MARKER])
-        .order("created_at", { ascending: false })
-        .limit(25);
-      if (!viewRes.error) {
-        directSource = "view";
-        return hydrateDirectRows((viewRes.data ?? []) as DirectPoemRow[], viewerUid);
-      }
-      if (!/PGRST205|Could not find the table|does not exist/i.test(viewRes.error.message)) {
-        return [];
-      }
-    }
-
-    const tableRes = await supabase
-      .from("poems")
-      .select("*")
-      .contains("seed_words", [FEATURED_MARKER])
-      .order("created_at", { ascending: false })
-      .limit(25);
-    if (tableRes.error) return [];
-    return hydrateDirectRows((tableRes.data ?? []) as DirectPoemRow[], viewerUid);
-  } catch {
-    return [];
-  }
-}
-
-async function fetchDirectFeedPage(
-  cursor: FeedCursor | null,
-  viewerUid?: string,
-): Promise<FeedPage> {
-  if (typeof supabase.from !== "function") {
-    return { poems: [], nextCursor: null, error: "Feed storage is unavailable." };
-  }
-
-  const limit = PAGE_SIZE + 1;
-  let rows: DirectPoemRow[] | null = null;
-  let errorMessage: string | null = null;
-
-  const readView = async () => {
-    let query = supabase
-      .from("safe_poems_feed")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(limit);
-    if (cursor) query = query.lt("created_at", cursor.createdAt);
-    return query;
-  };
-
-  const readTable = async () => {
-    let query = supabase
-      .from("poems")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(limit);
-    if (cursor) query = query.lt("created_at", cursor.createdAt);
-    return query;
-  };
-
-  try {
-    if (directSource !== "table") {
-      const viewRes = await readView();
-      if (!viewRes.error) {
-        directSource = "view";
-        rows = (viewRes.data ?? []) as DirectPoemRow[];
-      } else if (/PGRST205|Could not find the table|does not exist/i.test(viewRes.error.message)) {
-        directSource = "table";
-      } else {
-        errorMessage = viewRes.error.message;
-        directSource = null;
-      }
-    }
-
-    if (!rows && directSource !== "view") {
-      const tableRes = await readTable();
-      if (!tableRes.error) {
-        directSource = "table";
-        rows = (tableRes.data ?? []) as DirectPoemRow[];
-      } else {
-        errorMessage = tableRes.error.message || errorMessage;
-      }
-    }
-  } catch (err: unknown) {
-    errorMessage = err instanceof Error ? err.message : "Feed unavailable";
-  }
-
-  if (!rows) {
+  if (error || !data) {
     return cursor
-      ? { poems: [], nextCursor: null, error: errorMessage || "Feed unavailable" }
-      : { poems: POEMS, nextCursor: null, error: errorMessage || "Feed unavailable" };
+      ? { poems: [], nextCursor: null, error: error || "Feed unavailable" }
+      : { poems: POEMS, nextCursor: null, error: error || "Feed unavailable" };
   }
 
-  const hasMore = rows.length > PAGE_SIZE;
-  const pageRows = hasMore ? rows.slice(0, PAGE_SIZE) : rows;
-  const last = pageRows[pageRows.length - 1];
+  const rows = Array.isArray(data.poems) ? data.poems : [];
+  let poems = rows.map(toPoem);
+
+  if (!cursor) {
+    poems = sortFeed(dedupePoems(poems));
+  }
 
   return {
-    poems: await hydrateDirectRows(pageRows, viewerUid),
-    nextCursor: hasMore && last ? { createdAt: last.created_at, id: last.id } : null,
+    poems,
+    nextCursor: data.nextCursor ?? null,
     error: null,
   };
 }
 
-/* ------------------------------- fetch page ------------------------------ */
-export async function fetchFeedPage(
-  cursor: FeedCursor | null,
-  viewerUid?: string,
-): Promise<FeedPage> {
-  let rpcErrorMessage: string | null = null;
-
-  // Prefer the hardened one-query RPC. If it has not been deployed yet, fall
-  // through to the base table instead of returning the seed corpus forever.
-  if (!rpcUnavailable && typeof supabase.rpc === "function") {
-    try {
-      const { data, error } = await supabase.rpc("get_feed_page", {
-        p_cursor_created_at: cursor?.createdAt ?? null,
-        p_cursor_id: cursor?.id ?? null,
-        p_mood: null,
-        p_limit: PAGE_SIZE + 1,
-      });
-
-      if (!error) {
-        const rows = (data ?? []) as FeedRow[];
-        const hasMore = rows.length > PAGE_SIZE;
-        const page = hasMore ? rows.slice(0, PAGE_SIZE) : rows;
-        const last = page[page.length - 1];
-        let poems = page.map(toPoem);
-        if (!cursor) {
-          const pinned = await fetchPinnedPoems(viewerUid);
-          poems = sortFeed(dedupePoems([...pinned, ...poems]));
-        }
-        return {
-          poems,
-          nextCursor: hasMore && last ? { createdAt: last.created_at, id: last.id } : null,
-          error: null,
-        };
-      }
-
-      const message = error.message || "Feed unavailable";
-      rpcErrorMessage = message;
-      if (/PGRST202|Could not find the function|does not exist/i.test(message)) {
-        rpcUnavailable = true;
-      }
-      console.warn("[feed] RPC unavailable, using the direct table fallback:", message);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Feed unavailable";
-      rpcErrorMessage = message;
-      rpcUnavailable = true;
-      console.warn("[feed] RPC failed, using the direct table fallback:", message);
-    }
-  }
-
-  const direct = await fetchDirectFeedPage(cursor, viewerUid);
-  if (direct.error === "Feed storage is unavailable." && rpcErrorMessage) {
-    return cursor
-      ? { poems: [], nextCursor: null, error: rpcErrorMessage }
-      : { poems: POEMS, nextCursor: null, error: rpcErrorMessage };
-  }
-  if (!cursor && !direct.error) {
-    const pinned = await fetchPinnedPoems(viewerUid);
-    return {
-      ...direct,
-      poems: sortFeed(dedupePoems([...pinned, ...direct.poems])),
-    };
-  }
-  return direct;
-}
-
-/* --------------------------------- hooks --------------------------------- */
 export function useFeed(scope: string) {
   return useInfiniteQuery({
     queryKey: ["feed", scope],
-    queryFn: ({ pageParam }) => fetchFeedPage(pageParam, scope),
+    queryFn: ({ pageParam }) => fetchFeedPage(pageParam),
     initialPageParam: null as FeedCursor | null,
     getNextPageParam: (last) => last.nextCursor,
     staleTime: 45_000,
@@ -467,10 +225,6 @@ export function useFeed(scope: string) {
     },
   });
 }
-
-/* ------------------------- cache mutation helpers ------------------------ */
-// Needed because the feed is now cached: a delete that only touches the
-// Zustand-style store reappears when the user navigates back inside staleTime.
 
 type FeedData = InfiniteData<FeedPage, FeedCursor | null>;
 

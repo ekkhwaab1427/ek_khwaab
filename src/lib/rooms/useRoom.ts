@@ -8,7 +8,7 @@
 //     an isRemoteActionRef lock so a remote pause cannot echo back as a local one
 //   * hidden tab stops sending, and closes after 10 minutes
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { apiFetch, getAuthJwt, getSession } from "@/lib/neon-client";
 import { TRACKS } from "@/data/tracks";
 import {
   openRoom,
@@ -184,7 +184,11 @@ export function useRoom({
       }
       closeChannels();
       try {
-        await supabase.rpc("room_leave", { p_code: code });
+        await apiFetch("/api/rooms/leave", {
+          method: "POST",
+          auth: "required",
+          body: { code },
+        });
       } catch {
         // the 45 s TTL is the backstop
       }
@@ -238,7 +242,11 @@ export function useRoom({
     clearTimer(heartbeatRef);
     heartbeatRef.current = setInterval(() => {
       if (document.hidden) return;
-      void supabase.rpc("room_heartbeat", { p_code: code, p_role: roleRef.current });
+      void apiFetch("/api/rooms/heartbeat", {
+        method: "POST",
+        auth: "required",
+        body: { code, role: roleRef.current },
+      });
     }, HEARTBEAT_MS);
   }, [code]);
 
@@ -379,28 +387,32 @@ export function useRoom({
     setStatus("joining");
 
     try {
-      const { data: auth } = await supabase.auth.getUser();
+      const session = await getSession();
+      const jwt = session?.user ? await getAuthJwt() : null;
       if (unmountedRef.current) return;
-      const authUser = auth.user;
-      if (!authUser) {
+      const authUser = session?.user;
+      if (!authUser || !jwt) {
         setStatus("auth-required");
         return;
       }
       myUidRef.current = authUser.id;
 
-      const { data, error } = await supabase.rpc("room_heartbeat", {
-        p_code: code,
-        p_role: roleRef.current,
-      });
+      const { data: probe, error } = await apiFetch<{ active?: number; capacity?: number; ok?: boolean }>(
+        "/api/rooms/heartbeat",
+        {
+          method: "POST",
+          auth: "required",
+          body: { code, role: roleRef.current },
+        },
+      );
       if (unmountedRef.current) {
         // The route unmounted while the probe was in flight; release the seat.
-        void supabase.rpc("room_leave", { p_code: code });
+        void apiFetch("/api/rooms/leave", { method: "POST", auth: "required", body: { code } });
         return;
       }
-      if (error) throw error;
-      const probe = data?.[0];
+      if (error) throw new Error(error);
       if (!probe?.ok) {
-        await supabase.rpc("room_leave", { p_code: code });
+        await apiFetch("/api/rooms/leave", { method: "POST", auth: "required", body: { code } });
         setStatus("full");
         return;
       }
@@ -410,6 +422,7 @@ export function useRoom({
 
       const client = openRoom(code, {
         uid: authUser.id,
+        token: jwt,
         onPresence: handlePresence,
         onJoin: () => {
           // A late joiner needs the current transport state.
