@@ -111,6 +111,7 @@ function AdminPage() {
   const [session, setSession] = useState<AdminIdentity | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [unauthenticated, setUnauthenticated] = useState(false);
+  const [networkError, setNetworkError] = useState(false);
 
   // Inline editor sign-in form states
   const [loginEmail, setLoginEmail] = useState("");
@@ -139,6 +140,7 @@ function AdminPage() {
     setSession(result.admin);
     setAccessError(result.error);
     setUnauthenticated(result.unauthenticated);
+    setNetworkError(Boolean(result.networkError));
     setChecking(false);
   };
 
@@ -321,6 +323,7 @@ function AdminPage() {
     set({ user: null });
     setSession(null);
     setUnauthenticated(true);
+    setNetworkError(false);
     nav({ to: "/auth", search: { mode: "signin" } });
   };
 
@@ -402,29 +405,62 @@ function AdminPage() {
                 </div>
               </form>
             </>
+          ) : networkError ? (
+            <>
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                {accessError ||
+                  "The Ek Khwaab backend API could not be reached from this browser."}
+              </p>
+              <div className="mt-5 rounded-2xl border border-hairline bg-secondary/60 p-4 text-left text-xs leading-relaxed text-muted-foreground">
+                <p className="font-semibold text-ink">Checklist if CORS or 405/502 appears</p>
+                <ol className="mt-1.5 list-inside list-decimal space-y-1">
+                  <li>
+                    In Render Settings, set <code className="rounded bg-muted px-1 py-0.5 font-mono">Root Directory</code> to{" "}
+                    <code className="rounded bg-muted px-1 py-0.5 font-mono">render-api</code> and Start Command to{" "}
+                    <code className="rounded bg-muted px-1 py-0.5 font-mono">node server.mjs</code>.
+                  </li>
+                  <li>
+                    Confirm <code className="rounded bg-muted px-1 py-0.5 font-mono">/ready</code> returns JSON with{" "}
+                    <code className="rounded bg-muted px-1 py-0.5 font-mono">"ready": true</code>.
+                  </li>
+                  <li>
+                    Confirm Hostinger serves the matching <code className="rounded bg-muted px-1 py-0.5 font-mono">dist.zip</code> build and purge cache.
+                  </li>
+                </ol>
+              </div>
+              <div className="mt-6 flex flex-wrap justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => void loadAdminSession()}
+                  className={btnPrimary}
+                >
+                  <RefreshCw className="size-4" /> Retry connection
+                </button>
+                <Link to="/feed" className={btnOutline}>
+                  Back to the feed
+                </Link>
+              </div>
+            </>
           ) : (
             <>
               <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                 {accessError || "This account does not have editor access yet."}
               </p>
               <div className="mt-5 rounded-2xl border border-hairline bg-secondary/60 p-4 text-left text-xs leading-relaxed text-muted-foreground">
-                <p className="font-semibold text-ink">How to grant access</p>
+                <p className="font-semibold text-ink">How to grant access in Neon</p>
                 <ol className="mt-1.5 list-inside list-decimal space-y-1">
-                  <li>Open Supabase → Authentication → Users and select your account.</li>
+                  <li>Open Neon Console → SQL Editor for your Ek Khwaab database.</li>
                   <li>
-                    Set <code className="rounded bg-muted px-1 py-0.5 font-mono">app_metadata</code>{" "}
-                    to{" "}
+                    Insert the verified user ID into{" "}
+                    <code className="rounded bg-muted px-1 py-0.5 font-mono">public.app_admins</code>{" "}
+                    or set{" "}
                     <code className="rounded bg-muted px-1 py-0.5 font-mono">
-                      {'{"role":"admin"}'}
+                      neon_auth."user".role = 'admin'
                     </code>
                     .
                   </li>
-                  <li>Sign out and back in so the new claim reaches this browser.</li>
+                  <li>Sign out and back in so the fresh session reaches this browser.</li>
                 </ol>
-                <p className="mt-2">
-                  The full runbook, including the SQL alternative, is in{" "}
-                  <span className="font-mono text-ink">docs/ADMIN.md</span>.
-                </p>
               </div>
               <div className="mt-6 flex flex-wrap justify-center gap-2.5">
                 <button type="button" onClick={handleSignOut} className={btnOutline}>

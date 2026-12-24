@@ -5,7 +5,7 @@ import {
   updatePublicTakhallus,
 } from "@/lib/auth.service";
 import { createPoem, fetchMyPoems } from "@/lib/poems.service";
-import { deleteAdminPoem, setPoemFeatured } from "@/lib/admin.service";
+import { deleteAdminPoem, getAdminSession, setPoemFeatured } from "@/lib/admin.service";
 import { FEATURED_MARKER } from "@/lib/feed-cache";
 
 const mockApiFetch = vi.fn();
@@ -198,5 +198,44 @@ describe("Neon Auth, Poet Profile, Publishing, and Admin Services", () => {
       }),
     );
     expect(assignSpy).toHaveBeenCalledWith("https://accounts.google.com/o/oauth2/v2/auth?state=abc");
+  });
+
+  it("getAdminSession separates 401 unauthenticated, CORS/5xx network errors, and 403 role errors", async () => {
+    mockApiFetch.mockResolvedValueOnce({ data: null, status: 401, error: "Please sign in" });
+    expect(await getAdminSession()).toMatchObject({
+      admin: null,
+      unauthenticated: true,
+      networkError: false,
+    });
+
+    mockApiFetch.mockResolvedValueOnce({ data: null, status: 0, error: "Failed to fetch" });
+    expect(await getAdminSession()).toMatchObject({
+      admin: null,
+      unauthenticated: false,
+      networkError: true,
+    });
+
+    mockApiFetch.mockResolvedValueOnce({
+      data: null,
+      status: 405,
+      error: "Request failed (405)",
+    });
+    expect(await getAdminSession()).toMatchObject({
+      admin: null,
+      unauthenticated: false,
+      networkError: true,
+    });
+
+    mockApiFetch.mockResolvedValueOnce({
+      data: null,
+      status: 403,
+      error: "Forbidden",
+    });
+    expect(await getAdminSession()).toMatchObject({
+      admin: null,
+      unauthenticated: false,
+      networkError: false,
+      error: "Forbidden",
+    });
   });
 });

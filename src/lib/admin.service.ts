@@ -15,6 +15,7 @@ export type AdminSessionResult = {
   admin: AdminIdentity | null;
   error: string | null;
   unauthenticated: boolean;
+  networkError?: boolean;
 };
 
 export type AdminPoem = {
@@ -152,6 +153,17 @@ export async function getAdminSession(): Promise<AdminSessionResult> {
       admin: null,
       error: "Sign in with an editor account to open the desk.",
       unauthenticated: true,
+      networkError: false,
+    };
+  }
+  if (status === 0 || status === 404 || status === 405 || status >= 500) {
+    return {
+      admin: null,
+      error:
+        error ||
+        "Could not reach the Ek Khwaab API server. Check Render Root Directory (render-api) and /ready status.",
+      unauthenticated: false,
+      networkError: true,
     };
   }
   if (error || !data?.admin) {
@@ -161,9 +173,10 @@ export async function getAdminSession(): Promise<AdminSessionResult> {
         error ||
         "This account is signed in but does not have the editor role. Ask the site owner to grant admin access.",
       unauthenticated: false,
+      networkError: false,
     };
   }
-  return { admin: data.admin, error: null, unauthenticated: false };
+  return { admin: data.admin, error: null, unauthenticated: false, networkError: false };
 }
 
 export async function fetchAdminDashboard(): Promise<AdminDashboard> {

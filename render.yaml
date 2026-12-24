@@ -11,10 +11,20 @@ services:
     envVars:
       - key: PORT
         value: 3001
+      - key: DATABASE_URL
+        sync: false
+      - key: NEON_AUTH_URL
+        sync: false
+      - key: NEON_JWKS_URL
+        sync: false
       - key: GROQ_API_KEY
         sync: false
       - key: GROQ_MODEL
-        value: llama-3.3-70b-versatile
+        value: openai/gpt-oss-120b
+      - key: GROQ_MODEL_FAST
+        value: openai/gpt-oss-20b
+      - key: SITE_URL
+        value: https://ekkhwaab.in
       - key: ALLOWED_ORIGINS
         value: https://ekkhwaab.in,https://www.ekkhwaab.in
 
